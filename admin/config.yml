@@ -321,6 +321,6 @@ collections:
           - {label: 郵遞區號, name: postcode, widget: string}
           - {label: 地址（中文，不含郵遞區號）, name: address_zh, widget: string}
           - {label: 地址（英文，不含郵遞區號與 Taiwan）, name: address_en, widget: string}
-          - {label: 街道（給搜尋引擎）, name: ld_street, widget: string, hint: 例如 榮華路二段67號5樓}
+          - {label: 街道（給搜尋引擎）, name: ld_street, widget: string, hint: 例如 新北大道四段187號12樓之1}
           - {label: 行政區（給搜尋引擎）, name: ld_district, widget: string}
           - {label: 縣市（給搜尋引擎）, name: ld_city, widget: string}
