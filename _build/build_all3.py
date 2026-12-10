@@ -22,10 +22,14 @@ INTRO = {
 
 
 def build_insights_index(lang):
+    write(pfx(lang) + "insights/index.html", render_insights_index(lang))
+
+
+def render_insights_index(lang, *, articles=None):
     C, T_, LL = INTRO[lang], T[lang], L[lang]
     d, u, up = dep(lang, sub=True), ("../" * dep(lang, sub=True)), pfx(lang)
     path = f"/{up}insights/"
-    arts = ART[lang]
+    arts = ART[lang] if articles is None else articles
     rows = "".join(
         f'<a href="{a["slug"]}.html">'
         f'<span class="th"><img loading="lazy" src="{u}{a["hero"]}" alt=""></span>'
@@ -53,10 +57,14 @@ def build_insights_index(lang):
 </section>''',
          ask_band(lang, depth=d),
          foot(lang, depth=d)]
-    write(up + "insights/index.html", "\n".join(o))
+    return "\n".join(o)
 
 
 def build_article(lang, a, idx, arts):
+    write(pfx(lang) + f"insights/{a['slug']}.html", render_article(lang, a, idx, arts))
+
+
+def render_article(lang, a, idx, arts):
     T_, LL = T[lang], L[lang]
     d = dep(lang, sub=True)
     u = "../" * d
@@ -136,7 +144,7 @@ def build_article(lang, a, idx, arts):
         html = re.sub(rf'(<link rel="alternate" hreflang="{o_hl}" href=")[^"]*(")', rf"\g<1>{o_idx}\g<2>", html)
         if other == "zh":  # 沒有中文版時，x-default 指向英文版本身
             html = re.sub(r'(<link rel="alternate" hreflang="x-default" href=")[^"]*(")', rf"\g<1>{SITE}{path}\g<2>", html)
-    write(up + f"insights/{a['slug']}.html", html)
+    return html
 
 
 # ══════════════════════════════════ 關於
@@ -182,14 +190,25 @@ ABOUT = {
 
 
 def build_about(lang):
+    write(pfx(lang) + "about.html", render_about(lang))
+
+
+def render_about(lang):
     C, T_, LL = ABOUT[lang], T[lang], L[lang]
     d, u, up = dep(lang), ("../" if lang == "en" else ""), pfx(lang)
     path = f"/{up}about.html"
-    rows = "".join(f'<tr><td style="width:150px">{k}</td><td>{v}</td></tr>' for k, v in C["rows"])
+    company_rows = []
+    for k, value in C["rows"]:
+        if k in ("電話", "Telephone"):
+            value = phone_links(lang)
+        elif k in ("電子信箱", "Email"):
+            value = '<a href="mailto:%%EMAIL%%">%%EMAIL%%</a>'
+        company_rows.append(f'<div><dt>{k}</dt><dd>{value}</dd></div>')
+    rows = "".join(company_rows)
     svc = "".join(f'<div class="row"><div class="k">{i+1:02d}</div><div class="v">'
                   f'<h3>{h}</h3><p style="margin-bottom:0">{p}</p></div></div>'
                   for i, (h, p) in enumerate(C["svc"]))
-    lines = "".join(f'<a href="{u}{h}"><h3>{n}</h3>'
+    lines = "".join(f'<a href="{h}"><h3>{n}</h3>'
                     f'<span class="desc">{ds}</span><span class="go">→</span></a>'
                     for no, n, h, ds in C["lines"])
     o = [head(lang, C["title"], C["desc"], path, depth=d,
@@ -206,13 +225,13 @@ def build_about(lang):
 </div>
 
 <section class="band">
-  <div class="page" style="display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:start">
+  <div class="page about-overview">
     <div>
       <p style="color:var(--ink-2);margin-bottom:18px">{C["p1"]}</p>
       <p style="color:var(--ink-2)">{C["p2"]}</p>
       <div style="margin-top:34px;max-width:460px">{plate(u + "assets/img/photo/hero-1.jpg", T_["photo"], "PH-41")}</div>
     </div>
-    <div class="tbl-wrap"><table class="tbl">{rows}</table></div>
+    <dl class="company-details">{rows}</dl>
   </div>
 </section>
 
@@ -231,7 +250,7 @@ def build_about(lang):
 </section>''',
          ask_band(lang, depth=d),
          foot(lang, depth=d)]
-    write(up + "about.html", "\n".join(o))
+    return "\n".join(o)
 
 
 # ══════════════════════════════════ 詢價單
@@ -241,7 +260,7 @@ CONTACT = {
    desc="暉盈國際事業有限公司聯絡方式與工程詢價。電話 %%TEL1%%、%%TEL2%%，地址%%ADDR_ZH%%。",
    tag="詢價單", h1="詢價與洽詢",
    lead="提供部位、基材、面積與預計施工時間，我們會回覆材料配套建議與報價。若已有圖說或規範，也可直接寄到我們信箱。",
-   fields=[("01", "公司／單位名稱", "company", "text", "例：○○營造股份有限公司", True),
+   fields=[("01", "公司／單位名稱", "company", "text", "公司名稱；個人業主可填姓名", True),
            ("02", "聯絡人", "person", "text", "", True),
            ("03", "聯絡電話", "phone", "tel", "", True),
            ("04", "電子信箱", "email", "email", "", False),
@@ -260,7 +279,7 @@ CONTACT = {
    desc="Contact details and project enquiry form. Tel %%TEL1_INTL%%. %%ADDR_EN%%.",
    tag="Enquiry form", h1="Contact and enquiry",
    lead="Tell us the location, substrate, area and expected start date, and we will return a material specification and quotation. Drawings can be emailed directly.",
-   fields=[("01", "Company", "company", "text", "", True),
+   fields=[("01", "Company / client", "company", "text", "Company name, or your name for a private enquiry", True),
            ("02", "Contact name", "person", "text", "", True),
            ("03", "Telephone", "phone", "tel", "", True),
            ("04", "Email", "email", "email", "", False),
@@ -279,6 +298,10 @@ CONTACT = {
 
 
 def build_contact(lang):
+    write(pfx(lang) + "contact.html", render_contact(lang))
+
+
+def render_contact(lang):
     C, T_, LL = CONTACT[lang], T[lang], L[lang]
     d, up = dep(lang), pfx(lang)
     path = f"/{up}contact.html"
@@ -286,7 +309,9 @@ def build_contact(lang):
     for no, label, name, kind, ph, req in C["fields"]:
         r = " required" if req else ""
         if kind == "select":
-            ctl = f'<select id="{name}" name="{name}">' + "".join(f"<option>{o}</option>" for o in C["opts"]) + "</select>"
+            empty = "請選擇詢問項目" if lang == "zh" else "Choose a subject"
+            keys = ["waterproofing", "stone", "epoxy", "sample", "other"]
+            ctl = f'<select id="{name}" name="{name}"><option value="">{empty}</option>' + "".join(f'<option value="{key}">{o}</option>' for key, o in zip(keys, C["opts"])) + "</select>"
         elif kind == "textarea":
             ctl = f'<textarea id="{name}" name="{name}" placeholder="{ph}" maxlength="6000"></textarea>'
         else:
@@ -294,8 +319,9 @@ def build_contact(lang):
             autocomplete = {"company": "organization", "person": "name", "phone": "tel", "email": "email"}[name]
             ctl = f'<input id="{name}" name="{name}" type="{kind}" placeholder="{ph}" maxlength="{limit}" autocomplete="{autocomplete}"{r}>'
         cls = "fld full" if kind == "textarea" else "fld"
-        flds.append(f'<div class="{cls}"><label for="{name}"><i>{no}</i>{label}</label>{ctl}</div>')
-    info = "".join(f'<tr><td style="width:120px">{k}</td><td>{v}</td></tr>' for k, v in C["info"])
+        state = ("必填" if req else "選填") if lang == "zh" else ("Required" if req else "Optional")
+        flds.append(f'<div class="{cls}"><label for="{name}"><i>{no}</i>{label} <span class="field-state">（{state}）</span></label>{ctl}</div>')
+    info = "".join(f'<tr><td style="width:120px">{k}</td><td>{phone_links(lang) if k in ("電話", "Telephone") else v}</td></tr>' for k, v in C["info"])
     staff = "".join(f'<tr><td style="width:120px">{k}</td><td class="num" style="font-size:16px">{v}</td></tr>'
                     for k, v in C["staff"])
     cp = {"@context": "https://schema.org", "@type": "ContactPage", "url": SITE + path,
@@ -317,6 +343,8 @@ def build_contact(lang):
   <div class="page contact-2col">
     <form class="form-sheet" id="enq" method="post" action="/api/inquiries" data-lang="{lang}" data-recipient="%%EMAIL%%">
       <div class="form-hd"><b>{LL["form"]}</b><span>{LL["formno"]}</span></div>
+      <p class="enquiry-context" id="enqContext" hidden></p>
+      <div class="contact-shortcuts"><a href="tel:%%TEL1_INTL%%">{"電話洽詢 %%TEL1%%" if lang == "zh" else "Call us %%TEL1_INTL%%"}</a><a href="mailto:%%EMAIL%%">{"用信箱傳送圖說" if lang == "zh" else "Email drawings"}</a></div>
       <div class="fields">{"".join(flds)}</div>
       <div class="enquiry-trap" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" maxlength="200"></div>
       <div class="form-ft">
@@ -344,7 +372,7 @@ def build_contact(lang):
   </div>
 </section>''',
          foot(lang, depth=d).replace("</body>", f'<script src="{"../" if lang == "en" else ""}assets/js/contact.js"></script>\n</body>')]
-    write(up + "contact.html", "\n".join(o))
+    return "\n".join(o)
 
 
 def build_404():

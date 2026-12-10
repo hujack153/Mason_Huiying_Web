@@ -8,12 +8,14 @@
     submit: "Submit enquiry", received: "Your enquiry has been received. Reference ",
     complete: "Our team will contact you during business hours.",
     failed: "Please keep this page open and try again, or use an email option below.",
+    timeout: "The connection timed out and receipt is unconfirmed. Retrying unchanged details will not create a duplicate.",
     copied: "Enquiry text copied.", copyFailed: "Copying was unavailable. Please select and copy the text below.",
     labels: ["Company", "Contact", "Telephone", "Email", "Subject", "Location / area / programme"],
   } : {
     subject: "工程詢價單", sending: "正在送出詢價…", submit: "送出詢價",
     received: "已收到您的詢價，受理編號 ", complete: "我們會於洽詢時間聯絡您。",
     failed: "請保留此頁並重試，或使用下方的郵件方式聯絡。",
+    timeout: "連線逾時，目前無法確認是否已受理。以相同內容重試，不會重複建立詢價。",
     copied: "詢價內容已複製。", copyFailed: "目前無法自動複製，請選取下方文字後複製。",
     labels: ["公司／單位", "聯絡人", "電話", "電子信箱", "詢問項目", "施作部位／面積／工期"],
   };
@@ -23,7 +25,24 @@
   var requestId = "";
   var signature = "";
   var received = false;
+  var sending = false;
   var serviceAvailable = true;
+  try {
+    var parameters = new URL(location.href).searchParams;
+    var category = parameters.get("category");
+    var item = (parameters.get("item") || "").slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+    if (["waterproofing", "stone", "epoxy", "sample", "other"].indexOf(category) >= 0) {
+      form.elements.topic.value = category;
+    }
+    if (item) {
+      form.elements.detail.value = (english ? "Material / application: " : "詢問材料／施作部位：") + item + "\n";
+    }
+    var context = document.getElementById("enqContext");
+    if (context && (item || form.elements.topic.value)) {
+      context.hidden = false;
+      context.textContent = (english ? "Your selection is filled in below. You can change it before sending." : "已帶入您選擇的材料或部位，可在下方修改後送出。") + (item ? " " + item : "");
+    }
+  } catch (error) {}
   function mailFallback() {
     var options = document.querySelector(".email-options");
     if (options) options.open = true;
@@ -40,6 +59,8 @@
   function values() {
     var data = {lang: form.dataset.lang, website: form.elements.website.value};
     fields.forEach(function (name) { data[name] = form.elements[name].value.trim(); });
+    var topic = form.elements.topic;
+    if (topic.value && topic.options) data.topic = topic.options[topic.selectedIndex].textContent.trim();
     return data;
   }
   function uuid() {
@@ -63,7 +84,7 @@
     message.classList.toggle("error", Boolean(error));
   }
   form.addEventListener("input", function () {
-    if (!serviceAvailable) return;
+    if (!serviceAvailable || sending) return;
     if (JSON.stringify(values()) !== signature) {
       received = false;
       submit.disabled = false;
@@ -71,7 +92,7 @@
     }
   });
   form.addEventListener("change", function () {
-    if (!serviceAvailable) return;
+    if (!serviceAvailable || sending) return;
     if (JSON.stringify(values()) !== signature) {
       received = false;
       submit.disabled = false;
@@ -80,31 +101,47 @@
   });
   form.addEventListener("submit", async function (event) {
     event.preventDefault();
-    if (!form.reportValidity() || submit.disabled || received) return;
+    if (!form.reportValidity() || submit.disabled || received || sending) return;
     var data = values();
     var current = JSON.stringify(data);
     if (signature !== current) { signature = current; requestId = uuid(); }
     data.requestId = requestId;
-    var controls = Array.from(form.querySelectorAll("input, select, textarea, button"));
+    var controls = Array.from(form.querySelectorAll("input, select, textarea"));
     controls.forEach(function (control) { control.disabled = true; });
+    submit.disabled = true;
+    sending = true;
+    var controller = new AbortController();
+    var timer;
+    var timedOut = false;
     feedback(words.sending);
     try {
-      var response = await fetch("/api/inquiries", {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data),
+      var pending = (async function () {
+        var response = await fetch("/api/inquiries", {
+          method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data), signal: controller.signal,
+        });
+        var result;
+        try { result = await response.json(); }
+        catch { throw new Error(words.failed); }
+        if (!response.ok || typeof result.receipt !== "string") throw new Error(result.error || words.failed);
+        return result;
+      })();
+      var timeout = new Promise(function (_, reject) {
+        timer = setTimeout(function () {
+          timedOut = true;
+          reject(new Error(words.timeout));
+          controller.abort();
+        }, 20000);
       });
-      var result;
-      try { result = await response.json(); }
-      catch { throw new Error(words.failed); }
-      if (!response.ok || typeof result.receipt !== "string") {
-        throw new Error(result.error || words.failed);
-      }
+      var result = await Promise.race([pending, timeout]);
       received = true;
       feedback(words.received + result.receipt + (english ? ". " : "。") + words.complete);
     } catch (error) {
-      var detail = error.message && error.message !== "Failed to fetch" && error.message !== words.failed ? error.message + " " : "";
+      var detail = timedOut ? words.timeout + " " : (error.message && error.message !== "Failed to fetch" && error.message !== words.failed ? error.message + " " : "");
       feedback(detail + words.failed, true);
       mailFallback();
     } finally {
+      clearTimeout(timer);
+      sending = false;
       controls.forEach(function (control) { control.disabled = false; });
       submit.disabled = received || !serviceAvailable;
     }

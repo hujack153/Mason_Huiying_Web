@@ -2,7 +2,7 @@
 """website-v2 全站產生器"""
 import os, re, sys, json
 sys.path.insert(0, os.path.dirname(__file__))
-from layout2 import head, titleblock, masthead, ask_band, foot, plate, fig, hero, T, SITE
+from layout2 import head, titleblock, masthead, ask_band, foot, plate, fig, hero, inquiry_href, T, SITE
 import figures as F
 
 D = os.path.dirname(__file__)
@@ -184,13 +184,13 @@ def render_home(lang, *, copy=None, media=None):
             "publisher": {"@id": SITE + "/#organization"}}
 
     lines = "".join(
-        f'<a class="card" href="{u}{h}">'
+        f'<a class="card" href="{h}">'
         f'<span class="ph"><img src="{u}{img}" alt=""></span>'
         f'<span class="bd"><h3>{n}</h3><span class="en">{en}</span>'
         f'<p>{ds}</p><span class="go">{cnt} →</span></span></a>'
         for no, n, en, h, ds, cnt, img in C["lines"])
     apps = "".join(
-        f'<a href="{u}{h}">'
+        f'<a href="{h}">'
         f'<h3>{n}</h3><span class="desc">{ds}</span><span class="go">→</span></a>'
         for no, n, h, ds in C["apps"])
     why = "".join(
@@ -216,20 +216,20 @@ def render_home(lang, *, copy=None, media=None):
          hero(lang, photo=photo, photo_alt=media["alt"],
               h1="<br>".join(map(plain_text, copy["h1"].splitlines())),
               lead=plain_text(copy["lead"]), figure=slider, editable=True,
-              acts=[(C["lines"][0][1], u + C["lines"][0][3], "rev"),
-                    (T[lang]["ask"][0], u + "contact.html", "ghost")]),
+              acts=[(C["app_h2"], "#applications", "rev"),
+                    (T[lang]["ask"][0], inquiry_href(lang, d), "ghost")]),
          f'''
-<section class="band">
-  <div class="page">
-    <div class="cap"><p>{C["lines_p"]}</p></div>
-    <div class="cards">{lines}</div>
-  </div>
-</section>
-
-<section class="band dark">
+<section class="band dark" id="applications">
   <div class="page">
     <div class="cap"><div class="no">{C["app_no"]}</div><h2>{C["app_h2"]}</h2><p>{C["app_p"]}</p></div>
     <div class="index">{apps}</div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="page">
+    <div class="cap"><h2>{C["lines_h2"]}</h2><p>{C["lines_p"]}</p></div>
+    <div class="cards">{lines}</div>
   </div>
 </section>
 
@@ -311,7 +311,7 @@ def brief_split(desc, lang):
     return desc[:cut].strip(), desc[cut:].strip()
 
 
-def series_rows(lang, series, h5a, h5b, h5c):
+def series_rows(lang, series, h5a, h5b, h5c, *, category="waterproofing"):
     """收合式明細列：summary 露出 名稱＋小標＋一句簡述，展開才有特性與規格"""
     out = []
     n = 0
@@ -335,10 +335,11 @@ def series_rows(lang, series, h5a, h5b, h5c):
   <div class="rb">
     {rp}
     <div class="cols">
-      <div><h5>{h5a}</h5><ul class="marks">{feats}</ul></div>
-      <div><h5>{h5b}</h5><p class="use">{s["use"]}</p></div>
-      <div><h5>{h5c}</h5><div class="data">{data}</div></div>
+      <div><h4>{h5a}</h4><ul class="marks">{feats}</ul></div>
+      <div><h4>{h5b}</h4><p class="use">{s["use"]}</p></div>
+      <div><h4>{h5c}</h4><div class="data">{data}</div></div>
     </div>
+    <p class="product-enquiry"><a class="btn line" href="{inquiry_href(lang, dep(lang), category=category, name=s["name"])}">{"詢問此材料" if lang == "zh" else "Enquire about this material"}</a></p>
   </div>
 </details>''')
     return "".join(out)
@@ -373,6 +374,6 @@ def render_waterproofing(lang, *, series=None):
   </div>
 </section>''',
          qa_block(FAQ_WP[lang], C["faq_h"]),
-         ask_band(lang, depth=d),
+         ask_band(lang, depth=d, category="waterproofing", name=C["h1"]),
          foot(lang, depth=d)]
     return "\n".join(o)

@@ -4,9 +4,10 @@
  * 取代 GitHub OAuth：使用者輸入共用密碼，通過後把一把只能存取網站 repo 的
  * GitHub 金鑰交給後台（Decap CMS），後台再用它存檔、開 PR、發布。
  *
- * 需要在 Worker 設定兩個 Secret：
+ * 需要在 Worker 設定三個執行時 Secret：
  *   ADMIN_PASSWORD  後台密碼（自己設定）
  *   GITHUB_TOKEN    GitHub fine-grained token（只授權 hujack153/Mason_Huiying_Web）
+ *   STUDIO_ENCRYPTION_KEY 草稿與詢價的固定獨立金鑰（至少 32 字元）
  * 選用的一般變數：
  *   ALLOWED_ORIGINS 允許使用後台的網站，逗號分隔（預設 https://huiyingmaterials.com）
  *                   預覽網址可加 *.workers.dev，例如 https://huiyingmaterials.com,*.workers.dev
@@ -107,20 +108,26 @@ const STYLE = `
     input{background:#232321;color:inherit;border-color:#444}}
   form{width:min(320px,90vw);display:grid;gap:12px}
   h1{font-size:18px;margin:0 0 4px}
-  input{font:inherit;padding:10px 12px;border:1px solid #c9c6bf;border-radius:6px}
+  input{font:inherit;padding:10px 12px;border:1px solid #c9c6bf;border-radius:6px;min-width:0}
   button{font:inherit;padding:10px;border:0;border-radius:6px;background:#1d1d1b;color:#fff;cursor:pointer}
   @media (prefers-color-scheme:dark){button{background:#ecebe7;color:#161615}}
-  .err{color:#b3261e;font-size:14px;margin:0}`;
+  .err{color:#b3261e;font-size:14px;margin:0}
+  label{font-weight:650}.password-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  .password-row button{font-size:14px;background:#e4e8e4;color:#1d1d1b}
+  a{color:inherit;justify-self:center;padding:8px} :focus-visible{outline:3px solid #5383a4;outline-offset:3px}`;
 
 function loginPage(error) {
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
-<title>暉盈官網後台登入</title><style>${STYLE}</style></head><body>
+<title>暉盈官網後台登入</title><style>${STYLE}</style><script src="/admin/login.js" defer></script></head><body>
 <form method="post">
   <h1>暉盈官網後台</h1>
-  <input type="password" name="password" placeholder="請輸入密碼" autocomplete="current-password" autofocus required>
-  ${error ? `<p class="err">${error}</p>` : ""}
+  <label for="admin-password">後台密碼</label>
+  <div class="password-row"><input id="admin-password" type="password" name="password" placeholder="請輸入密碼" autocomplete="current-password" autofocus required>
+  <button id="show-password" type="button" aria-controls="admin-password" aria-pressed="false">顯示密碼</button></div>
+  ${error ? `<p class="err" role="alert">${error}</p>` : ""}
   <button type="submit">登入</button>
+  <a href="/">回到官網</a>
 </form></body></html>`;
 }
 

@@ -22,10 +22,14 @@ const languageNames = {zh: "中文", en: "英文"};
 const online = /^\/admin(?:\/|$)/.test(location.pathname);
 const apiRoot = online ? "/admin/api/" : "/api/";
 let deploymentTimer;
+let deploymentState = "";
 let mergeBase;
 let mergeSession;
 let selectedSections = [];
 let currentWorkspace = "page";
+let inquiryPage = 1;
+let inquiryRequest = 0;
+let activePreview;
 const workspaces = ["page", "catalog", "company", "media", "content", "inquiries", "history"];
 const sectionLabels = {home: "首頁文字", waterproofing: "防水產品", company: "公司與聯絡資訊", media: "網站圖片", stone: "仿石塗料與色卡", epoxy: "環氧地坪", articles: "技術文章", solutions: "施作部位"};
 const fieldLabels = {
@@ -63,6 +67,12 @@ function controls() {
   byId("merge-fields").inert = busy;
   byId("reset").disabled = saving || !state || (!dirty && !state.draft);
   byId("resolve").disabled = saving || !state || state.draft?.unreadable;
+  if (state && data) {
+    const count = changedSections().length;
+    byId("draft-status").textContent = dirty ? "有修改尚未儲存 · 尚未上線" : count ? "草稿已儲存 · " + count + " 類修改尚未上線" :
+      deploymentState === "pending" ? "發布已送出 · 網站更新中" : deploymentState === "unconfirmed" ? "發布已送出 · 網站更新待確認" :
+      deploymentState === "updated" ? "網站已更新 · 沒有未發布修改" : online ? "與線上內容一致" : "與來源內容一致";
+  }
 }
 
 function stale() {
@@ -93,6 +103,9 @@ function saveError(error) {
     byId("recovery").hidden = false;
   }
   status("草稿尚未儲存。" + error.message, true);
+  const panel = byId("save-problem");
+  panel.hidden = !error.fieldPath;
+  if (error.fieldPath) panel.replaceChildren(error.message, button("前往修改", () => focusPath(error.fieldPath)));
   controls();
 }
 
@@ -109,6 +122,7 @@ function saveDraft() {
       });
       const saved = await response.json();
       state.revision = saved.revision;
+      byId("save-problem").hidden = true;
       state.draft = {baseline: state.baseline, data: snapshot, baseData: state.draft?.baseData || state.source, saved_at: saved.saved_at};
       mergeBase = structuredClone(snapshot);
       dirty = JSON.stringify(data) !== JSON.stringify(snapshot);
@@ -132,28 +146,39 @@ async function request(action, payload) {
   });
   if (!response.ok) {
     if (online && response.status === 401) byId("login-reminder").hidden = false;
-    let message = "操作未完成，請確認工作台的啟動視窗仍開著，再試一次。";
-    try { message = (await response.json()).error || message; } catch {}
+    let message = online ? "操作未完成，請確認網路連線後再試一次。" : "操作未完成，請確認工作台的啟動視窗仍開著，再試一次。";
+    let problem;
+    try { problem = await response.json(); message = problem.error || message; } catch {}
     const error = new Error(message);
     error.conflict = response.status === 409;
+    error.fieldPath = problem?.fieldPath;
     throw error;
   }
   if (online) byId("login-reminder").hidden = true;
   return response;
 }
 
-async function loadPreview(frame, page, lang) {
+async function loadPreview(frame, page, lang, entry) {
   const current = Symbol();
   previewRequests.set(frame, current);
   try {
-    const response = await request("preview", {data, page, lang});
+    const response = await request("preview", {data, page, lang, ...(entry ? {entry} : {})});
     const html = await response.text();
     if (previewRequests.get(frame) === current) {
       frame.dataset.language = lang;
       frame.srcdoc = html;
+      if (frame === byId("content-preview")) byId("preview-error").hidden = true;
     }
   } catch (error) {
-    if (previewRequests.get(frame) === current) status(error.message, true);
+    if (previewRequests.get(frame) === current) {
+      status(error.message, true);
+      if (frame === byId("content-preview")) {
+        const panel = byId("preview-error");
+        panel.replaceChildren("無法載入草稿預覽。" + error.message);
+        if (error.fieldPath) panel.append(button("前往修改", () => { byId("content-preview-dialog").close(); focusPath(error.fieldPath); }));
+        panel.hidden = false;
+      }
+    }
   }
 }
 
@@ -337,6 +362,7 @@ function renderProducts() {
     const row = body.insertRow();
     row.dataset.code = code;
     const title = row.insertCell();
+    title.dataset.label = "產品系列";
     const strong = document.createElement("strong");
     strong.textContent = name;
     const subtitle = document.createElement("div");
@@ -344,20 +370,23 @@ function renderProducts() {
     subtitle.textContent = en?.name || "英文待補";
     title.append(strong, subtitle);
     const completeness = row.insertCell();
+    completeness.dataset.label = "內容完整度";
     completeness.textContent = missing.length ? "待補 " + missing.map(lang => languageNames[lang]).join("、") : "中英文已填齊";
     if (missing.length) completeness.append(button("補齊內容", () => editProduct(code, missing[0])));
     const badge = document.createElement("span");
     badge.className = archived ? "pill archived" : "pill";
     badge.textContent = mixed ? "雙語顯示設定不同" : archived ? "預覽中隱藏" : "預覽中顯示";
     const stateCell = row.insertCell();
+    stateCell.dataset.label = "草稿狀態";
     stateCell.append(badge);
     const originals = languages.map(lang => state.source.waterproofing[lang].series.find(item => item.id === code));
     const changed = originals.some((item, i) => JSON.stringify(item) !== JSON.stringify(translations[i]));
     const changeLabel = document.createElement("div");
     changeLabel.className = changed ? "change-label" : "muted";
-    changeLabel.textContent = originals.every(item => !item) ? "新增草稿" : changed ? "內容已修改" : "與來源相同";
+    changeLabel.textContent = originals.every(item => !item) ? "新增草稿 · 尚未上線" : changed ? "草稿已修改 · 尚未上線" : "與線上內容相同";
     stateCell.append(changeLabel);
     const actions = row.insertCell();
+    actions.dataset.label = "操作";
     const group = document.createElement("div");
     group.className = "actions";
     group.append(
@@ -379,7 +408,7 @@ function renderProducts() {
 function editProduct(code, lang = "zh") {
   if (!editable()) return;
   const archived = languages.some(lang => entry(code, lang)?.archived);
-  product = {code, translations: {}};
+  product = {code, translations: {}, historyBefore: history.slice(), beforeSeries: Object.fromEntries(languages.map(language => [language, structuredClone(products(language))]))};
   for (const lang of languages) {
     const current = entry(code, lang);
     const blank = newProduct(code);
@@ -392,6 +421,7 @@ function editProduct(code, lang = "zh") {
   byId("product-error").textContent = "";
   renderProductFields();
   productDialog.showModal();
+  byId("product-fields").querySelector("input")?.focus();
 }
 
 function input(value, label, update, multiline = false) {
@@ -413,8 +443,11 @@ function listEditor(title, rows, isSpec) {
     const group = document.createElement("div");
     group.className = "list-row";
     if (isSpec) {
-      group.append(input(row.k, "規格項目 " + (index + 1), value => { row.k = value; }));
-      group.append(input(row.v, "規格數值 " + (index + 1), value => { row.v = value; }));
+      const name = input(row.k, "規格項目 " + (index + 1), value => { row.k = value; });
+      const value = input(row.v, "規格數值 " + (index + 1), value => { row.v = value; });
+      name.placeholder = "規格項目，例如：包裝";
+      value.placeholder = "規格數值，例如：20 kg／桶";
+      group.append(name, value);
     } else {
       group.append(input(row, "特點 " + (index + 1), value => { rows[index] = value; }));
     }
@@ -463,6 +496,17 @@ function cancelProduct(event) {
   if (byId("product-form").inert) return;
   if (JSON.stringify(product.translations) !== product.original &&
       !confirm("這個產品還有未儲存的修改。確定放棄這些修改並返回？")) return;
+  if (product.applied) {
+    clearTimeout(saveTimer);
+    for (const lang of languages) data.waterproofing[lang].series = structuredClone(product.beforeSeries[lang]);
+    history.splice(0, history.length, ...product.historyBefore);
+    product.applied = false;
+    byId("save-problem").hidden = true;
+    markChanged();
+    renderProducts();
+    if (!byId("catalog-preview-panel").hidden) refreshCatalog();
+    status(dirty ? "已取消這次產品修改，其他草稿仍保留。" : "已取消這次產品修改。");
+  }
   productDialog.close();
 }
 
@@ -490,6 +534,7 @@ byId("product-form").addEventListener("submit", async event => {
     else products(lang)[index] = structuredClone(item);
   }
   product.code = code;
+  product.applied = true;
   sortProducts(order);
   catalogChanged();
   byId("product-form").inert = true;
@@ -520,6 +565,32 @@ byId("preview-catalog").addEventListener("click", () => {
 });
 byId("catalog-language").addEventListener("change", refreshCatalog);
 
+function openContentPreview(page, lang = "zh", entry) {
+  if (!data || busy) return;
+  activePreview = {page, lang, entry};
+  byId("content-preview-heading").textContent = (page === "about" ? "公司介紹" : page === "home" ? "首頁" : sectionLabels[page] || "網站") + " · " + languageNames[lang] + "草稿預覽";
+  byId("preview-error").hidden = true;
+  byId("content-preview").srcdoc = "<!doctype html><html lang=zh-Hant><body>正在載入草稿預覽…</body></html>";
+  byId("content-preview-dialog").showModal();
+  loadPreview(byId("content-preview"), page, lang, entry);
+}
+byId("preview-company").addEventListener("click", () => openContentPreview("about"));
+byId("preview-media").addEventListener("click", () => openContentPreview("home", byId("media-language").value || "zh"));
+byId("preview-content").addEventListener("click", () => {
+  const page = byId("content-section").value;
+  const lang = byId("content-language").value;
+  const collection = data?.[page]?.[lang];
+  const entry = Array.isArray(collection) ? collection[Number(byId("content-entry").value) || 0]?.slug : undefined;
+  if (Array.isArray(collection) && !entry) return;
+  openContentPreview(page, lang, entry);
+});
+byId("refresh-content-preview").addEventListener("click", () => {
+  if (activePreview) loadPreview(byId("content-preview"), activePreview.page, activePreview.lang, activePreview.entry);
+});
+byId("close-content-preview").addEventListener("click", () => byId("content-preview-dialog").close());
+byId("content-viewport").addEventListener("change", () => byId("content-preview").classList.toggle("mobile", byId("content-viewport").value === "mobile"));
+byId("content-preview").addEventListener("load", () => disableNavigation(byId("content-preview")));
+
 function workspace(page) {
   if (busy) return;
   currentWorkspace = page;
@@ -527,6 +598,15 @@ function workspace(page) {
     byId(tab + "-tab").setAttribute("aria-pressed", tab === page);
     byId(tab + "-workspace").hidden = tab !== page;
   }
+  const contentSection = byId("content-section").value || "stone";
+  const productTask = page === "catalog" || (page === "content" && ["stone", "epoxy"].includes(contentSection));
+  const websiteTask = page === "page" || page === "media" || (page === "content" && !productTask);
+  byId("page-tab").setAttribute("aria-pressed", websiteTask);
+  byId("catalog-tab").setAttribute("aria-pressed", productTask);
+  byId("website-tools").hidden = !websiteTask;
+  byId("product-tools").hidden = !productTask;
+  if (websiteTask) byId("website-task").value = page === "page" ? "text" : page === "media" ? "media" : contentSection;
+  if (productTask) byId("product-type").value = page === "catalog" ? "waterproofing" : contentSection;
   if (page === "page" && data) refreshHome();
   if (page === "company") renderCompany();
   if (page === "media") renderMedia();
@@ -534,8 +614,21 @@ function workspace(page) {
   if (page === "inquiries") loadInquiries();
   if (page === "history") loadHistory();
 }
-byId("page-tab").addEventListener("click", () => workspace("page"));
-byId("catalog-tab").addEventListener("click", () => workspace("catalog"));
+function websiteTask() {
+  const task = byId("website-task").value || "text";
+  if (task === "text") workspace("page");
+  else if (task === "media") workspace("media");
+  else { byId("content-section").value = task; workspace("content"); }
+}
+function productTask() {
+  const type = byId("product-type").value || "waterproofing";
+  if (type === "waterproofing") workspace("catalog");
+  else { byId("content-section").value = type; workspace("content"); }
+}
+byId("page-tab").addEventListener("click", websiteTask);
+byId("catalog-tab").addEventListener("click", productTask);
+byId("website-task").addEventListener("change", websiteTask);
+byId("product-type").addEventListener("change", productTask);
 for (const name of workspaces.slice(2)) byId(name + "-tab").addEventListener("click", () => workspace(name));
 
 async function action(name, done) {
@@ -563,12 +656,13 @@ byId("undo").addEventListener("click", () => {
   markChanged();
   renderProducts();
   refreshHome();
+  renderCurrentWorkspace();
   if (!byId("catalog-preview-panel").hidden) refreshCatalog();
 });
 
 byId("reset").addEventListener("click", () => {
   if (!editable() || savePromise) return;
-  if (!confirm("確定捨棄全部首頁與產品的草稿修改？所有內容將回到來源版本。")) return;
+  if (!confirm("確定捨棄所有分類的草稿修改？內容將回到目前線上版本。")) return;
   clearTimeout(saveTimer);
   const previous = structuredClone(data);
   const canUndo = !saveBlocked && !stale();
@@ -612,7 +706,7 @@ byId("export").addEventListener("click", () => action(online ? "publish" : "expo
     renderCurrentWorkspace();
     refreshHome();
     if (!byId("catalog-preview-panel").hidden) refreshCatalog();
-    status("發布已送出，正在確認網站更新。");
+    updatePublicationStatus();
     if (stale()) byId("recovery").hidden = false;
     return;
   }
@@ -638,17 +732,17 @@ function changedSections() {
   return Object.keys(sectionLabels).filter(section => JSON.stringify(data[section]) !== JSON.stringify(state.source[section]));
 }
 
-function changes() {
+function changes(sections = Object.keys(sectionLabels)) {
   const items = [];
   for (const lang of languages) {
-    for (const key of Object.keys(labels)) {
+    for (const key of sections.includes("home") ? Object.keys(labels) : []) {
       if (data.home[lang][key] !== state.source.home[lang][key]) {
         items.push(languageNames[lang] + " · 修改" + labels[key]);
       }
     }
   }
   const originalCodes = new Set(languages.flatMap(lang => state.source.waterproofing[lang].series.map(item => item.id)));
-  for (const code of new Set([...originalCodes, ...codes()])) {
+  for (const code of sections.includes("waterproofing") ? new Set([...originalCodes, ...codes()]) : []) {
     const current = languages.map(lang => entry(code, lang));
     const original = languages.map(lang => state.source.waterproofing[lang].series.find(item => item.id === code));
     if (JSON.stringify(current) === JSON.stringify(original)) continue;
@@ -658,12 +752,12 @@ function changes() {
       original.every(item => item?.archived) && current.some(item => item && !item.archived) ? "恢復顯示" : "修改";
     items.push(label + "產品系列 · " + name);
   }
-  if (languages.some(lang => {
+  if (sections.includes("waterproofing") && languages.some(lang => {
     const oldOrder = state.source.waterproofing[lang].series.map(item => item.id).filter(code => codes().includes(code));
     const newOrder = products(lang).map(item => item.id).filter(code => originalCodes.has(code));
     return JSON.stringify(oldOrder) !== JSON.stringify(newOrder);
   })) items.push("調整產品系列的顯示順序");
-  for (const section of changedSections().filter(key => !["home", "waterproofing"].includes(key))) {
+  for (const section of changedSections().filter(key => sections.includes(key) && !["home", "waterproofing"].includes(key))) {
     if (section === "company") {
       for (const key of Object.keys(data.company)) {
         if (data.company[key] !== state.source.company?.[key]) items.push("修改公司資訊 · " + fieldTitle(key));
@@ -715,12 +809,24 @@ function fixIssue(issue) {
 }
 
 let reviewRequest = 0;
+function updateReviewSummary() {
+  const list = byId("change-summary");
+  list.replaceChildren();
+  for (const message of changes(selectedSections)) {
+    const item = document.createElement("li");
+    item.textContent = message;
+    list.append(item);
+  }
+  const remaining = changedSections().filter(section => !selectedSections.includes(section));
+  byId("review-unselected").textContent = remaining.length ? "本次不發布：" + remaining.map(section => sectionLabels[section]).join("、") + "。這些修改會繼續保留在草稿。" : selectedSections.length ? "以上修改將在本次發布。" : "尚未選擇要發布的修改。";
+}
 async function updateReviewCheck() {
   const current = ++reviewRequest;
   const issues = contentIssues();
   const panel = byId("review-issues");
   panel.replaceChildren();
   reviewReady = false;
+  updateReviewSummary();
   controls();
   for (const issue of issues) {
     const row = document.createElement("div");
@@ -739,7 +845,10 @@ async function updateReviewCheck() {
       panel.textContent = online ? "選取的內容已填齊，可以發布。其餘修改會保留在草稿中。" : "選取的內容已填齊，可以下載送審檔。";
       reviewReady = true;
     } catch (error) {
-      if (current === reviewRequest) panel.textContent = error.message;
+      if (current === reviewRequest) {
+        panel.textContent = error.message;
+        if (error.fieldPath) panel.append(button("前往修改", () => { byId("review-dialog").close(); focusPath(error.fieldPath); }));
+      }
     }
   }
   controls();
@@ -751,13 +860,6 @@ byId("review").addEventListener("click", async () => {
     await saveDraft();
     busy = true;
     controls();
-    const list = byId("change-summary");
-    list.replaceChildren();
-    for (const message of changes()) {
-      const item = document.createElement("li");
-      item.textContent = message;
-      list.append(item);
-    }
     selectedSections = changedSections();
     const sections = byId("publish-sections");
     sections.replaceChildren();
@@ -804,13 +906,29 @@ byId("backup").addEventListener("click", downloadBackup);
 byId("backup-manual").addEventListener("click", downloadBackup);
 byId("reload").addEventListener("click", () => location.reload());
 
+function updatePublicationStatus() {
+  if (deploymentState === "updated") {
+    status("本次發布已上線。" + (changedSections().length ? "其餘修改仍保留為草稿。" : "目前沒有尚未發布的修改。"));
+  } else if (deploymentState === "pending") {
+    status("發布已送出，正在確認網站更新。");
+  } else {
+    status("發布已送出，網站更新進度待確認。請按「重新確認」。", true);
+  }
+}
+
 function trackDeployment(published, attempt = 0) {
   clearTimeout(deploymentTimer);
+  deploymentState = "pending";
+  if (attempt === 0) updatePublicationStatus();
+  controls();
   const panel = byId("deployment-status");
   panel.hidden = false;
   panel.textContent = "發布已提交，網站正在建置更新，請稍候…";
   request("deployment").then(response => response.json()).then(deployed => {
     if (deployed.baseline === published.baseline) {
+      deploymentState = "updated";
+      updatePublicationStatus();
+      controls();
       try { localStorage.removeItem("huiying-pending-publication"); } catch {}
       panel.replaceChildren("網站已更新。");
       const link = document.createElement("a");
@@ -822,10 +940,16 @@ function trackDeployment(published, attempt = 0) {
     } else if (attempt < 59) {
       deploymentTimer = setTimeout(() => trackDeployment(published, attempt + 1), 5000);
     } else {
+      deploymentState = "unconfirmed";
+      updatePublicationStatus();
+      controls();
       panel.replaceChildren("網站尚未完成這次更新，請稍後再確認，或聯絡維護人員檢查建置結果。");
       panel.append(button("重新確認", () => trackDeployment(published)));
     }
   }).catch(() => {
+    deploymentState = "unconfirmed";
+    updatePublicationStatus();
+    controls();
     panel.replaceChildren("暫時無法確認網站更新進度。");
     panel.append(button("重新確認", () => trackDeployment(published)));
   });
@@ -857,6 +981,20 @@ function changeField(path, value) {
     if (other) other.code = value;
   }
   setValueAt(data, path, value);
+  if (currentWorkspace === "content") {
+    const section = byId("content-section").value;
+    const lang = byId("content-language").value;
+    const collection = data[section]?.[lang];
+    if (Array.isArray(collection)) Array.from(byId("content-entry").children).forEach((option, index) => {
+      const item = collection[index];
+      if (item) option.textContent = itemTitle(item, index) + (item.draft ? "（草稿未公開）" : "");
+    });
+    for (const summary of byId("content-fields").querySelectorAll("summary")) {
+      if (!summary.dataset.itemPath) continue;
+      const itemPath = JSON.parse(summary.dataset.itemPath);
+      summary.textContent = itemTitle(valueAt(data, itemPath), itemPath.at(-1));
+    }
+  }
   markChanged();
 }
 
@@ -880,6 +1018,106 @@ function blankTemplate(value, key) {
   return "";
 }
 
+function schemaAt(path) {
+  let schema = state.schemas?.[path[0]];
+  const rest = path.slice(2);
+  if (["articles", "solutions"].includes(path[0]) && typeof rest[0] === "number") rest.shift();
+  for (const key of rest) schema = typeof key === "number" ? schema?.item : schema?.fields?.[key];
+  return schema;
+}
+
+function schemaTemplate(schema, sample, key) {
+  if (sample !== undefined && sample !== null) return blankTemplate(sample, key);
+  if (schema?.type === "object") {
+    return Object.fromEntries(Object.entries(schema.fields || {}).filter(([name, field]) =>
+      schema.required?.includes(name) || field.type === "array").map(([name, field]) => [name, schemaTemplate(field, undefined, name)]));
+  }
+  if (schema?.type === "array") return [];
+  if (schema?.type === "boolean") return false;
+  if (schema?.type === "number") return 0;
+  if (["hero", "img", "photo"].includes(key)) return "/assets/img/photo/hero-4.jpg";
+  return blankTemplate("", key);
+}
+
+function newArrayItem(path, value) {
+  const sample = value[0] ?? valueAt(state.source, path)?.[0];
+  const schema = schemaAt(path)?.item;
+  if (sample !== undefined || schema) return schemaTemplate(schema, sample);
+  // Older local workspaces may not yet expose schemas.
+  const fallback = {spec: {k: "", v: ""}, faq: {q: "", a: ""}, sections: {h: "", p: []}, rows: {cells: []}, swatches: {code: "", name: "", img: "/assets/img/photo/hero-4.jpg"}};
+  return blankTemplate(fallback[path.at(-1)] ?? "");
+}
+
+function formPosition(container) {
+  const active = document.activeElement;
+  return {
+    open: Array.from(container.querySelectorAll("details")).filter(item => item.open).map(item => item.dataset.detailPath),
+    focus: active?.dataset?.fieldPath || active?.dataset?.focusKey,
+    start: active?.selectionStart, end: active?.selectionEnd,
+  };
+}
+
+function restoreFormPosition(container, saved) {
+  for (const item of container.querySelectorAll("details")) if (saved.open.includes(item.dataset.detailPath)) item.open = true;
+  if (!saved.focus) return;
+  const field = Array.from(container.querySelectorAll("input, textarea, select, button")).find(item =>
+    item.dataset.fieldPath === saved.focus || item.dataset.focusKey === saved.focus);
+  if (field) {
+    field.focus({preventScroll: true});
+    if (typeof saved.start === "number" && typeof field.setSelectionRange === "function" && !["number", "date", "email"].includes(field.type)) field.setSelectionRange(saved.start, saved.end);
+  }
+}
+
+function focusContentPath(path) {
+  const container = byId("content-fields");
+  const serialized = JSON.stringify(path);
+  const prefix = serialized.slice(0, -1);
+  for (const item of container.querySelectorAll("details")) {
+    const key = item.dataset.detailPath || "";
+    if (key === serialized || (key && serialized.startsWith(key.slice(0, -1) + ","))) item.open = true;
+  }
+  const fields = Array.from(container.querySelectorAll("input, textarea, select, button"));
+  const field = fields.find(item => item.dataset.fieldPath === serialized) || fields.find(item => item.dataset.focusKey === serialized) ||
+    fields.find(item => item.dataset.fieldPath?.startsWith(prefix + ","));
+  revealField(field);
+}
+
+function revealField(field) {
+  for (let parent = field?.parentElement; parent; parent = parent.parentElement) {
+    if (parent.tagName === "DETAILS") parent.open = true;
+  }
+  field?.focus({preventScroll: true});
+  field?.scrollIntoView({block: "nearest"});
+}
+
+function focusPath(rawPath) {
+  const path = Array.isArray(rawPath) ? rawPath : String(rawPath).split(/[./／]/).filter(Boolean).map(part => /^\d+$/.test(part) ? Number(part) : part);
+  const [section, lang] = path;
+  if (section === "home") {
+    workspace("page");
+    byId("page-language").value = languages.includes(lang) ? lang : "zh";
+    refreshHome();
+    selectField(path.at(-1) === "lead" ? "lead" : "h1", true);
+  } else if (section === "waterproofing") {
+    workspace("catalog");
+    const index = path.indexOf("series");
+    const item = data.waterproofing?.[lang]?.series?.[path[index + 1]];
+    if (item) editProduct(item.id, lang);
+  } else if (section === "company" || section === "media") {
+    if (section === "media" && languages.includes(path[2])) byId("media-language").value = path[2];
+    workspace(section);
+    const container = byId(section + "-fields");
+    const field = Array.from(container.querySelectorAll("input, textarea, select")).find(item => item.dataset.fieldPath === JSON.stringify(path));
+    revealField(field);
+  } else if (Object.hasOwn(sectionLabels, section)) {
+    byId("content-section").value = section;
+    byId("content-language").value = languages.includes(lang) ? lang : "zh";
+    workspace("content");
+    if (Array.isArray(data[section]?.[lang]) && typeof path[2] === "number") refreshContent(false, path[2]);
+    focusContentPath(path);
+  }
+}
+
 function imageEditor(path, value, label) {
   const container = document.createElement("div");
   container.className = "image-editor";
@@ -894,6 +1132,7 @@ function imageEditor(path, value, label) {
   fileLabel.append("選擇新圖片");
   const file = document.createElement("input");
   file.type = "file";
+  file.dataset.fieldPath = JSON.stringify(path);
   file.accept = "image/jpeg,image/png,image/webp";
   file.addEventListener("change", async () => {
     const selected = file.files[0];
@@ -946,6 +1185,7 @@ function structuredField(path, value, label, depth = 0) {
     wrapper.className = "field";
     wrapper.append(label);
     const field = input(value, label, text => changeField(path, text), value.length > 90 || ["desc", "lead", "intro", "p", "use", "a", "cta", "cta_p"].includes(key));
+    field.dataset.fieldPath = JSON.stringify(path);
     if (key === "date") field.type = "date";
     if (key === "email") field.type = "email";
     if (["tel1", "tel2", "fax"].includes(key)) field.type = "tel";
@@ -958,6 +1198,7 @@ function structuredField(path, value, label, depth = 0) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = value;
+    checkbox.dataset.fieldPath = JSON.stringify(path);
     checkbox.addEventListener("change", () => changeField(path, checkbox.checked));
     wrapper.append(checkbox, label);
     return wrapper;
@@ -970,6 +1211,7 @@ function structuredField(path, value, label, depth = 0) {
       if (Number.isFinite(number)) changeField(path, number);
     });
     field.type = "number";
+    field.dataset.fieldPath = JSON.stringify(path);
     wrapper.append(label, field);
     return wrapper;
   }
@@ -983,8 +1225,10 @@ function structuredField(path, value, label, depth = 0) {
     value.forEach((item, index) => {
       const row = document.createElement("details");
       row.className = "content-item";
+      row.dataset.detailPath = JSON.stringify([...path, index]);
       row.open = typeof item !== "object";
       const summary = document.createElement("summary");
+      summary.dataset.itemPath = JSON.stringify([...path, index]);
       summary.textContent = itemTitle(item, index);
       row.append(summary, structuredField([...path, index], item, "內容", depth + 1));
       const fixedItem = fixedStructure || (path[0] === "epoxy" && ["primer", "body"].includes(item?.id));
@@ -1000,20 +1244,21 @@ function structuredField(path, value, label, depth = 0) {
         value.splice(index, 1);
         markChanged();
         refreshContent();
+        focusContentPath(path);
       }));
       group.append(row);
     });
-    if (!fixedStructure) group.append(button("新增一項", () => {
+    if (!fixedStructure) {
+      const add = button("新增" + fieldTitle(key), () => {
       if (!editable()) return;
       remember();
-      const template = value[0] ?? (key === "spec" ? {k: "", v: ""} : "");
-      const added = blankTemplate(template);
+      const added = newArrayItem(path, value);
       if (paired && key === "swatches") added.code = "COLOR-" + crypto.randomUUID().slice(0, 6).toUpperCase();
       value.push(added);
       if (paired) {
         const other = valueAt(data, [path[0], path[1] === "zh" ? "en" : "zh", key]);
         if (other) {
-          const translated = blankTemplate(other[0] || template);
+          const translated = newArrayItem([path[0], path[1] === "zh" ? "en" : "zh", ...path.slice(2)], other);
           if (added.id) translated.id = added.id;
           if (added.code) translated.code = added.code;
           other.push(translated);
@@ -1021,7 +1266,11 @@ function structuredField(path, value, label, depth = 0) {
       }
       markChanged();
       refreshContent();
-    }));
+      focusContentPath([...path, value.length - 1]);
+    });
+      add.dataset.focusKey = JSON.stringify(path);
+      group.append(add);
+    }
     else {
       const note = document.createElement("p");
       note.className = "hint";
@@ -1029,10 +1278,19 @@ function structuredField(path, value, label, depth = 0) {
       group.append(note);
     }
   } else if (value && typeof value === "object") {
+    const advanced = document.createElement("details");
+    advanced.className = "advanced-fields";
+    advanced.dataset.detailPath = JSON.stringify([...path, "$advanced"]);
+    const summary = document.createElement("summary");
+    summary.textContent = "進階設定：搜尋摘要與頁面細節";
+    advanced.append(summary);
     for (const [name, item] of Object.entries(value)) {
-      if (["id", "slug", "order", "photono"].includes(name) || item === null || (name === "hero" && path[0] === "epoxy")) continue;
-      group.append(structuredField([...path, name], item, fieldTitle(name), depth + 1));
+      if (["id", "slug", "order", "photono"].includes(name) || item === null || (name === "hero" && path[0] === "epoxy") || (name === "draft" && path[0] === "articles")) continue;
+      const field = structuredField([...path, name], item, fieldTitle(name), depth + 1);
+      if (["kw", "nav", "cta", "cta_h", "cta_p", "cta_b", "series_kick", "series_h2", "series_p", "faq_h2"].includes(name) || (name === "desc" && ["articles", "solutions"].includes(path[0]) && path.length === 3)) advanced.append(field);
+      else group.append(field);
     }
+    if (advanced.children.length > 1) group.append(advanced);
   }
   return group;
 }
@@ -1063,34 +1321,44 @@ function renderMedia() {
   fields.append(structuredField(["media", "home", lang, "alt"], media.alt || "", "照片說明"));
 }
 
-function refreshContent(resetSelection = false) {
-  const section = byId("content-section").value;
+function refreshContent(resetSelection = false, requestedIndex) {
+  const section = byId("content-section").value || "stone";
   const lang = byId("content-language").value;
   const collection = data?.[section]?.[lang];
   const fields = byId("content-fields");
+  const position = formPosition(fields);
   fields.replaceChildren();
   const select = byId("content-entry");
-  const previous = resetSelection ? "0" : select.value || "0";
+  const previous = requestedIndex === undefined ? resetSelection ? "0" : select.value || "0" : String(requestedIndex);
   select.replaceChildren();
   byId("content-entry-label").hidden = !Array.isArray(collection);
   byId("add-content").hidden = section !== "articles" || !Array.isArray(collection);
+  byId("content-heading").textContent = sectionLabels[section] || "內容管理";
+  byId("preview-content").disabled = Array.isArray(collection) && !collection.length;
   if (!collection) { fields.textContent = "這個分類目前沒有可編輯內容。"; return; }
   let path = [section, lang], value = collection;
   if (Array.isArray(collection)) {
     collection.forEach((item, index) => {
       const option = document.createElement("option");
       option.value = String(index);
-      option.textContent = itemTitle(item, index);
+      option.textContent = itemTitle(item, index) + (item.draft ? "（草稿未公開）" : "");
       select.append(option);
     });
-    const index = Math.min(Number(previous), collection.length - 1);
+    const index = Math.max(0, Math.min(Number(previous) || 0, collection.length - 1));
     select.value = String(Math.max(0, index));
     if (!collection.length) { fields.textContent = "目前沒有文章，可按「新增文章」建立。"; return; }
     path.push(index);
     value = collection[index];
-    if (section === "articles") fields.append(structuredField([...path, "draft"], Boolean(value.draft), "保留為草稿，暫不公開"));
+    if (section === "articles") {
+      fields.append(structuredField([...path, "draft"], Boolean(value.draft), "暫不公開這篇文章"));
+      const hint = document.createElement("p");
+      hint.className = "hint";
+      hint.textContent = "勾選時文章不會出現在網站。完成內容後取消勾選，再發布文章分類。";
+      fields.append(hint);
+    }
   }
   fields.append(structuredField(path, value, sectionLabels[section]));
+  if (!resetSelection && requestedIndex === undefined) restoreFormPosition(fields, position);
 }
 
 function renderCurrentWorkspace() {
@@ -1100,7 +1368,8 @@ function renderCurrentWorkspace() {
 }
 
 byId("media-language").addEventListener("change", () => data && renderMedia());
-for (const id of ["content-section", "content-language"]) byId(id).addEventListener("change", () => data && refreshContent(true));
+byId("content-section").addEventListener("change", () => data && refreshContent(true));
+byId("content-language").addEventListener("change", () => data && refreshContent());
 byId("content-entry").addEventListener("change", () => data && refreshContent());
 byId("add-content").addEventListener("click", () => {
   if (!editable()) return;
@@ -1115,9 +1384,10 @@ byId("add-content").addEventListener("click", () => {
     const template = collection[0] || {slug: "", title: "", date: "", desc: "", kw: "", hero: "/assets/img/photo/hero-4.jpg", lead: "", sections: []};
     collection.push({...blankTemplate(template), slug, draft: true});
   }
-  byId("content-entry").value = String(articles.length - 1);
   markChanged();
-  refreshContent();
+  refreshContent(false, articles.length - 1);
+  focusContentPath(["articles", lang, articles.length - 1, "title"]);
+  status("已建立新文章草稿，請先填寫標題，再新增內容段落。");
 });
 
 async function loadHistory() {
@@ -1142,7 +1412,7 @@ async function loadHistory() {
 }
 
 async function restoreVersion(version) {
-  if (busy || !confirm("將「" + version.message + "」載入成草稿？確認內容並發布後，網站才會更新。")) return;
+  if (busy || ((dirty || state.draft) && !confirm("將「" + version.message + "」載入成草稿，取代目前草稿？確認內容並發布後，網站才會更新。"))) return;
   try {
     await saveDraft();
     busy = true;
@@ -1154,12 +1424,20 @@ async function restoreVersion(version) {
   finally { busy = false; controls(); }
 }
 
-async function loadInquiries() {
+let inquiryHasMore = false;
+async function loadInquiries(page = inquiryPage) {
   const panel = byId("inquiry-list");
   if (!online) { panel.textContent = "請在線上後台查看客戶詢價。"; return; }
+  const target = Number.isInteger(page) && page > 0 ? page : inquiryPage;
+  const current = ++inquiryRequest;
+  byId("inquiries-prev").disabled = true;
+  byId("inquiries-next").disabled = true;
   panel.textContent = "正在載入詢價…";
   try {
-    const result = await (await request("inquiries")).json();
+    const result = await (await request("inquiries?page=" + target)).json();
+    if (current !== inquiryRequest) return;
+    inquiryPage = Number(result.page) || target;
+    inquiryHasMore = Boolean(result.hasMore);
     panel.replaceChildren();
     for (const inquiry of result.inquiries || []) {
       const card = document.createElement("article");
@@ -1187,10 +1465,22 @@ async function loadInquiries() {
       panel.append(card);
     }
     if (!panel.children.length) panel.textContent = "目前沒有客戶詢價。";
-  } catch (error) { panel.textContent = error.message; }
+    byId("inquiry-pagination").hidden = inquiryPage === 1 && !inquiryHasMore;
+    byId("inquiries-page").textContent = "第 " + inquiryPage + " 頁 · 本頁 " + (result.inquiries?.length || 0) + " 筆";
+  } catch (error) {
+    if (current !== inquiryRequest) return;
+    panel.replaceChildren(error.message, button("重新載入詢價", () => loadInquiries(target)));
+  } finally {
+    if (current === inquiryRequest) {
+      byId("inquiries-prev").disabled = inquiryPage <= 1;
+      byId("inquiries-next").disabled = !inquiryHasMore;
+    }
+  }
 }
 byId("refresh-history").addEventListener("click", loadHistory);
-byId("refresh-inquiries").addEventListener("click", loadInquiries);
+byId("refresh-inquiries").addEventListener("click", () => loadInquiries(1));
+byId("inquiries-prev").addEventListener("click", () => { if (inquiryPage > 1) loadInquiries(inquiryPage - 1); });
+byId("inquiries-next").addEventListener("click", () => { if (inquiryHasMore) loadInquiries(inquiryPage + 1); });
 
 function applyState(next) {
   state = next;
@@ -1367,9 +1657,14 @@ async function importBackup(event) {
 }
 byId("import-backup").addEventListener("change", importBackup);
 byId("import-manual").addEventListener("change", importBackup);
+byId("dismiss-welcome").addEventListener("click", () => {
+  byId("welcome").hidden = true;
+  try { localStorage.setItem("huiying-welcome-dismissed", "1"); } catch {}
+});
 
 async function start() {
   try {
+    try { byId("welcome").hidden = localStorage.getItem("huiying-welcome-dismissed") === "1"; } catch {}
     if (online) {
       byId("storage-description").textContent = "修改文字或管理產品，草稿會自動儲存。確認預覽後即可發布。";
       byId("publish-step").textContent = "發布到網站";

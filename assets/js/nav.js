@@ -3,20 +3,30 @@
   var b = document.getElementById('navBtn'), n = document.getElementById('nav');
   if (!b || !n) return;
   var open = b.textContent.trim(), close = /[A-Za-z]/.test(open) ? 'Close' : '關閉';
-  b.addEventListener('click', function () {
-    var o = n.classList.toggle('open');
+  function setMenu(o) {
+    n.classList.toggle('open', o);
     b.textContent = o ? close : open;
     b.setAttribute('aria-label', o ? close : open);
     b.setAttribute('aria-expanded', o ? 'true' : 'false');
+  }
+  b.addEventListener('click', function () {
+    setMenu(!n.classList.contains('open'));
   });
-  n.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return;
-    n.classList.remove('open');
-    b.textContent = open;
-    b.setAttribute('aria-label', open);
-    b.setAttribute('aria-expanded', 'false');
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || !n.classList.contains('open')) return;
+    event.preventDefault();
+    setMenu(false);
     b.focus();
   });
+  n.addEventListener('click', function (event) {
+    if (event.target.closest('a[href]')) setMenu(false);
+  });
+  if (window.matchMedia) {
+    var wide = matchMedia('(min-width: 1121px)');
+    var reset = function () { if (wide.matches) setMenu(false); };
+    if (wide.addEventListener) wide.addEventListener('change', reset);
+    else wide.addListener(reset);
+  }
 })();
 
 /* 滑鼠移上站內連結即預載目標頁，換頁更快 */
@@ -51,6 +61,7 @@
       dots = s.querySelectorAll('.dots button'),
       n = sls.length, i = 0, t = null;
   var auto = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var detail = s.closest('details');
   var paused = !auto, hovered = false;
   var english = document.documentElement.lang.indexOf('en') === 0;
   var pause = document.createElement('button');
@@ -79,7 +90,7 @@
     paint();
   }
   function start() {
-    if (!paused && !hovered && !s.contains(document.activeElement) && !t) {
+    if (!paused && !hovered && (!detail || detail.open) && !s.contains(document.activeElement) && !t) {
       t = setInterval(function () { go(i + 1); }, 6000);
     }
   }
@@ -101,6 +112,7 @@
     if (!s.contains(event.relatedTarget)) setTimeout(start, 0);
   });
   trk.addEventListener('touchstart', function () { paused = true; stop(); pauseLabel(); }, { passive: true });
+  if (detail) detail.addEventListener('toggle', function () { if (detail.open) start(); else stop(); });
   paint(); start();
 })();
 
@@ -211,7 +223,9 @@
 
   var saved = null;
   try { saved = localStorage.getItem(KEY); } catch (err) {}
-  if (saved || sessionStorage.getItem('hy_lang_x')) return;
+  var dismissed = false;
+  try { dismissed = sessionStorage.getItem('hy_lang_x'); } catch (err) {}
+  if (saved || dismissed) return;
 
   var langs = navigator.languages || [navigator.language || ''];
   var pref = langs.some(function (l) { return /^zh/i.test(l); }) ? 'zh' : 'en';

@@ -3,7 +3,7 @@
 import os, sys, json
 from html import escape
 sys.path.insert(0, os.path.dirname(__file__))
-from layout2 import head, titleblock, masthead, ask_band, foot, plate, fig, hero, T, SITE
+from layout2 import head, titleblock, masthead, ask_band, foot, plate, fig, hero, inquiry_href, T, SITE
 from build_all import (ld, crumb, faq_ld, list_ld, qa_block, write, pfx, dep,
                        series_rows, brief_split, DATA, build_home, build_waterproofing)
 import figures as F
@@ -36,14 +36,18 @@ L = {
 # ══════════════════════════════════ 環氧樹脂地坪
 
 def build_epoxy(lang):
-    C, T_ = EPX[lang], T[lang]
+    write(pfx(lang) + "epoxy.html", render_epoxy(lang))
+
+
+def render_epoxy(lang, *, data=None):
+    C, T_ = EPX[lang] if data is None else data, T[lang]
     d, u, up = dep(lang), ("../" if lang == "en" else ""), pfx(lang)
     path = f"/{up}epoxy.html"
     jump = "".join(f'<a href="#{s["id"]}">{s["name"]}</a>' for s in C["series"])
     rows = series_rows(lang, [dict(id=s["id"], name=s["name"], tagline=s["tag"],
                                    k=(("基礎" if lang == "zh" else "Base") if s["id"] in ("primer", "body") else None),
                                    desc=s["desc"], feat=s["feat"], use=s["use"], spec=s["spec"])
-                              for s in C["series"]], L[lang]["h5a"], L[lang]["h5b"], L[lang]["h5c"])
+                              for s in C["series"]], L[lang]["h5a"], L[lang]["h5b"], L[lang]["h5c"], category="epoxy")
     o = [head(lang, C["title"], C["desc"], path, depth=d, kw=C["kw"],
               preload=u + "assets/img/floor/epoxy-05.jpg",
               ld=ld(crumb(lang, [(T_["nav"][0][0], f"/{up}"), (C["h1"], path)]), faq_ld(C["faq"]),
@@ -59,14 +63,16 @@ def build_epoxy(lang):
 <section class="band grey">
   <div class="page">
     <div class="cap"><div class="no">{C["series_kick"]}</div><h2>{C["series_h2"]}</h2><p>{C["series_p"]}</p></div>
+    <p class="product-intro">{C["intro"]}</p>
     <div class="jump">{jump}</div>
     <div class="schedule">{rows}</div>
   </div>
 </section>''',
          qa_block(C["faq"], C["faq_h2"]),
-         ask_band(lang, depth=d),
+         ask_band(lang, depth=d, category="epoxy", name=C["h1"],
+                  heading=C["cta_h"], text=C["cta_p"], button=C["cta_b"]),
          foot(lang, depth=d)]
-    write(up + "epoxy.html", "\n".join(o))
+    return "\n".join(o)
 
 
 # ══════════════════════════════════ 外牆仿石塗料
@@ -125,10 +131,14 @@ FAQ_ST = {
 
 
 def build_stone(lang):
+    write(pfx(lang) + "stone.html", render_stone(lang))
+
+
+def render_stone(lang, *, data=None):
     C, T_, LL = STONE[lang], T[lang], L[lang]
     d, u, up = dep(lang), ("../" if lang == "en" else ""), pfx(lang)
     path = f"/{up}stone.html"
-    D = DATA[lang]
+    D = DATA[lang] if data is None else data
 
     # 配套材料：收合列＋跳轉選單
     ljump = "".join(f'<a href="#lay-{i+1:02d}">{p["name"]}</a>'
@@ -148,12 +158,13 @@ def build_stone(lang):
   <div class="rb">
     {rp}
     <div class="cols">
-      <div><h5>{LL["h5a"]}</h5><ul class="marks">{feats}</ul></div>
-      <div><h5>{LL["h5c"]}</h5><div class="data">
+      <div><h4>{LL["h5a"]}</h4><ul class="marks">{feats}</ul></div>
+      <div><h4>{LL["h5c"]}</h4><div class="data">
         <div><span>{LL["qty"]}</span><b>{p["qty"]}</b></div>
         <div><span>{"包裝" if lang == "zh" else "Packaging"}</span><b>{p["pack"]}</b></div>
       </div></div>
     </div>
+    <p class="product-enquiry"><a class="btn line" href="{inquiry_href(lang, d, category="stone", name=p["name"])}">{"詢問此材料" if lang == "zh" else "Enquire about this material"}</a></p>
   </div>
 </details>''')
     layers = "".join(lay_rows)
@@ -214,9 +225,9 @@ def build_stone(lang):
     </table></div>
   </div>
 </section>''',
-         ask_band(lang, depth=d),
+         ask_band(lang, depth=d, category="stone", name=C["h1"]),
          foot(lang, depth=d)]
-    write(up + "stone.html", "\n".join(o))
+    return "\n".join(o)
 
 
 # ══════════════════════════════════ 應用場景頁
@@ -231,6 +242,10 @@ SOL_FN = {"roof": F.fig_roof, "bath": F.corner, "basement": F.water_sides,
 
 
 def build_solution(lang, s, allsol):
+    write(pfx(lang) + s["slug"] + ".html", render_solution(lang, s, allsol))
+
+
+def render_solution(lang, s, allsol):
     LL, T_ = L[lang], T[lang]
     d, u, up = dep(lang), ("../" if lang == "en" else ""), pfx(lang)
     path = f"/{up}{s['slug']}.html"
@@ -252,21 +267,25 @@ def build_solution(lang, s, allsol):
                       + "</table></div>")
         if sec.get("link"):
             lab, href = sec["link"]
-            inner += f'<p style="margin-top:16px"><a class="btn line" href="{u}{href}">{lab}</a></p>'
+            inner += f'<p style="margin-top:16px"><a class="btn line" href="{href}">{lab}</a></p>'
         body.append(f'<div class="clause"><div class="s">§ {i+1}.0</div><div class="b">'
                     f'<h2>{sec["h"]}</h2>{inner}</div></div>')
 
     others = "".join(
-        f'<a href="{u}{o["slug"]}.html">'
+        f'<a href="{o["slug"]}.html">'
         f'<h3>{o["h1"]}</h3><span class="desc">{o["desc"][:56]}…</span><span class="go">→</span></a>'
         for o in allsol if o["slug"] != s["slug"])
 
+    parent = "epoxy.html" if s["slug"] == "parking-floor" else "waterproofing.html"
+    parent_label = next(label for label, href in T_["nav"] if href == parent)
+    category = "epoxy" if parent == "epoxy.html" else "waterproofing"
+    home_label = "首頁" if lang == "zh" else "Home"
     o = [head(lang, s["title"], s["desc"], path, depth=d, kw=s.get("kw"),
               preload=u + "assets/img/" + s.get("photo", "photo/hero-2.jpg"),
-              ld=ld(crumb(lang, [(T_["nav"][0][0], f"/{up}"),
-                                 (T_["nav"][0][0], f"/{up}waterproofing.html"), (s["h1"], path)]))),
+              ld=ld(crumb(lang, [(home_label, f"/{up}"),
+                                 (parent_label, f"/{up}{parent}"), (s["h1"], path)]))),
          titleblock(lang, s["slug"] + ".html"),
-         masthead(lang, "waterproofing.html", depth=d),
+         masthead(lang, parent, depth=d),
          hero(lang, photo=u + "assets/img/" + s.get("photo", "photo/hero-2.jpg"),
               tag="施作部位" if lang == "zh" else "Application",
               h1=s["h1"], lead=s["lead"], figure=figure, sub=True),
@@ -285,8 +304,8 @@ def build_solution(lang, s, allsol):
 <section class="ask-band">
   <div class="page">
     <div><h2>{"需要材料建議？" if lang == "zh" else "Need a specification?"}</h2><p>{s["cta"]}</p></div>
-    <a class="btn" href="{u}contact.html">{T_["ask_b"]}</a>
+    <a class="btn" href="{inquiry_href(lang, d, category=category, name=s["h1"])}">{T_["ask_b"]}</a>
   </div>
 </section>''',
          foot(lang, depth=d)]
-    write(up + s["slug"] + ".html", "\n".join(o))
+    return "\n".join(o)

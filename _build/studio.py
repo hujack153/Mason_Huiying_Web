@@ -4,6 +4,9 @@ import hashlib
 import io
 import json
 import re
+import shutil
+import subprocess
+from functools import lru_cache
 import webbrowser
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -14,9 +17,6 @@ from threading import Lock
 from urllib.parse import unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from build_all import render_home, render_waterproofing
-from content import fill, waterproofing_series
-
 ROOT = Path(__file__).resolve().parent.parent
 UI = Path(__file__).with_name("studio")
 DRAFT = ROOT / ".ai-local" / "studio-draft.json"
@@ -24,10 +24,15 @@ HOST = "127.0.0.1:8765"
 ORIGIN = f"http://{HOST}"
 LANGS = ("zh", "en")
 SECTIONS = ("home", "waterproofing", "company", "media", "stone", "epoxy", "articles", "solutions")
-FIELDS = ("name", "tagline", "desc", "use")
-ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-MAX_REQUEST = 1024 * 1024
+MAX_REQUEST = 512 * 1024
 DRAFT_LOCK = Lock()
+DEMO_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'"
+DEMO_FILES = {
+    "/admin/demo/": ("index.html", "text/html; charset=utf-8"),
+    "/admin/demo/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/admin/demo/demo.css": ("demo.css", "text/css; charset=utf-8"),
+    "/admin/demo/demo.js": ("demo.js", "application/javascript; charset=utf-8"),
+}
 
 
 def json_bytes(value):
@@ -105,104 +110,49 @@ def references():
     return links
 
 
-def valid_text(value):
-    return isinstance(value, str) and len(value) <= 6000 and "\0" not in value
+class ContentValidationError(ValueError):
+    def __init__(self, message, field_path=None):
+        super().__init__(message)
+        self.field_path = field_path
 
 
-def validate_core(data, *, complete=False):
-    def check(condition, message):
-        if not condition:
-            raise ValueError(message)
-
-    check(isinstance(data, dict) and set(data) == {"home", "waterproofing"}, "草稿格式錯誤。")
-    for kind in data.values():
-        check(isinstance(kind, dict) and set(kind) == set(LANGS), "需要中文與英文兩份資料。")
-    ids = {}
-    archived = {}
-    for lang in LANGS:
-        home = data["home"][lang]
-        check(isinstance(home, dict) and set(home) == {"h1", "lead"}, "首頁欄位格式錯誤。")
-        check(all(valid_text(text) for text in home.values()), "首頁文字格式錯誤或過長。")
-        if complete:
-            check(all(text.strip() for text in home.values()), f"{lang} 的首頁主標與引言為必填。")
-        catalog = data["waterproofing"][lang]
-        check(isinstance(catalog, dict) and isinstance(catalog.get("series"), list), "產品清單格式錯誤。")
-        ids[lang], archived[lang] = [], []
-        for item in catalog["series"]:
-            check(isinstance(item, dict), "產品欄位格式錯誤。")
-            code = item.get("id")
-            check(isinstance(code, str) and len(code) <= 64 and ID.fullmatch(code), "產品代號格式錯誤。")
-            ids[lang].append(code)
-            check(type(item.get("archived", False)) is bool, f"{code} 的上架狀態格式錯誤。")
-            archived[lang].append(item.get("archived", False))
-            check(all(valid_text(item.get(key)) for key in FIELDS), f"{code} 的產品文字格式錯誤。")
-            check(isinstance(item.get("feat"), list) and all(map(valid_text, item["feat"])),
-                  f"{code} 的特點格式錯誤。")
-            check(isinstance(item.get("spec"), list) and all(
-                isinstance(row, dict) and set(row) == {"k", "v"} and all(map(valid_text, row.values()))
-                for row in item["spec"]
-            ), f"{code} 的規格格式錯誤。")
-            if complete and not item.get("archived", False):
-                check(all(item[key].strip() for key in FIELDS), f"{code}（{lang}）請填寫名稱、小標、說明與適用部位。")
-                check(all(row["k"].strip() and row["v"].strip() for row in item["spec"]),
-                      f"{code}（{lang}）的每筆規格都需要項目與數值。")
-        check(len(set(ids[lang])) == len(ids[lang]), "產品代號不可重複。")
-    if complete:
-        check(ids["zh"] == ids["en"], "中英文的產品代號與排序必須一致。")
-        check(archived["zh"] == archived["en"], "中英文的上架狀態必須一致。")
+def content_operation(payload):
+    node = shutil.which("node")
+    if not node:
+        raise ValueError("本機工作台需要 Node.js，請安裝後重新啟動。")
+    try:
+        result = subprocess.run([node, str(ROOT / "cms-auth/local-content-cli.mjs")],
+            input=json.dumps(payload, ensure_ascii=False), capture_output=True,
+            text=True, encoding="utf-8", timeout=20, cwd=ROOT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if result.returncode:
+            raise ValueError("內容檢查程式無法執行，請維護人員確認 Node.js 版本。")
+        response = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+        raise ValueError("內容檢查暫時無法完成，請稍後重試。") from error
+    if response.get("error"):
+        raise ContentValidationError(response["error"], response.get("fieldPath"))
+    return response
 
 
 def validate(data, *, complete=False, sections=None):
-    if not isinstance(data, dict) or not {"home", "waterproofing"}.issubset(data) or not set(data).issubset(SECTIONS):
-        raise ValueError("草稿格式錯誤。")
-    validate_core({key: data[key] for key in ("home", "waterproofing")})
-    chosen = set(sections if sections is not None else data) if complete else set()
-    if not chosen.issubset(data):
-        raise ValueError("請選擇有效的發布內容。")
-    if "home" in chosen:
-        for home in data["home"].values():
-            if not all(value.strip() for value in home.values()):
-                raise ValueError("請填寫首頁主標與引言。")
-    if "waterproofing" in chosen:
-        core = {"home": source()["home"], "waterproofing": data["waterproofing"]}
-        validate_core(core, complete=True)
-    def structured(value, depth=0):
-        if depth > 15:
-            raise ValueError("內容階層過深。")
-        if isinstance(value, str):
-            if not valid_text(value) or any(character in value for character in "<>"):
-                raise ValueError("請使用一般文字填寫內容。")
-        elif isinstance(value, list):
-            if len(value) > 200:
-                raise ValueError("清單項目過多。")
-            for child in value:
-                structured(child, depth + 1)
-        elif isinstance(value, dict):
-            for key, child in value.items():
-                if key in ("__proto__", "constructor", "prototype"):
-                    raise ValueError("欄位名稱不正確。")
-                structured(child, depth + 1)
-        elif value is not None and not isinstance(value, (bool, int, float)):
-            raise ValueError("內容格式不正確。")
-    for kind in set(data) - {"home", "waterproofing"}:
-        structured(data[kind])
-    for kind in ("articles", "solutions"):
-        for entries in data.get(kind, {}).values():
-            ids = [entry.get("slug", "") for entry in entries]
-            if len(ids) != len(set(ids)) or not all(ID.fullmatch(code) for code in ids):
-                raise ValueError("頁面代號不正確或重複。")
+    payload = {"data": data, "complete": complete}
+    if sections is not None:
+        payload["sections"] = list(sections)
+    content_operation(payload)
 
 
-def preview(data, page, lang):
-    count = sum(not item.get("archived", False) for item in data["waterproofing"]["zh"]["series"])
-    if page == "home":
-        html = render_home(lang, copy=data["home"][lang], media=data.get("media", {}).get("home", {}).get(lang))
-    elif page == "waterproofing":
-        html = render_waterproofing(lang, series=waterproofing_series(data["waterproofing"][lang]["series"]))
-    else:
-        raise ValueError("未知的預覽頁面。")
-    base = "/" if lang == "zh" else "/en/"
-    return fill(html, n_wp=count).replace("<head>", f'<head><base href="{base}">', 1)
+@lru_cache(maxsize=2)
+def preview_bundle(lang):
+    from studio_preview import compile_preview
+    return compile_preview(lang)
+
+
+def preview(data, page, lang, entry=None):
+    if lang not in LANGS:
+        raise ValueError("請選擇預覽語言。")
+    return content_operation({"data": data, "preview": {"page": page, "lang": lang, "entry": entry},
+                              "bundle": preview_bundle(lang)})["html"]
 
 
 def export(data, original, sections=None):
@@ -230,7 +180,10 @@ class StudioHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        if urlsplit(self.path).path.startswith("/assets/"):
+        path = urlsplit(self.path).path
+        if path == "/admin/demo" or path.startswith("/admin/demo/"):
+            self.send_header("Content-Security-Policy", DEMO_CSP)
+        elif path.startswith("/assets/"):
             self.send_header("Content-Security-Policy", "script-src 'none'; object-src 'none'")
         super().end_headers()
 
@@ -251,6 +204,20 @@ class StudioHandler(SimpleHTTPRequestHandler):
             self.send_error(HTTPStatus.FORBIDDEN)
             return
         path = urlsplit(self.path).path
+        if path in ("/admin", "/admin/", "/admin/demo"):
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Location", "/admin/demo/" if path == "/admin/demo" else "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if path in DEMO_FILES:
+            name, content_type = DEMO_FILES[path]
+            file = UI / "demo" / name
+            if not file.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            self.reply(file.read_bytes(), content_type)
+            return
         if path == "/api/state":
             with DRAFT_LOCK:
                 original = source()
@@ -295,7 +262,7 @@ class StudioHandler(SimpleHTTPRequestHandler):
                 raise ValueError("請求格式錯誤。")
             self.handle_action(urlsplit(self.path).path, payload)
         except (ValueError, TypeError) as error:
-            self.json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+            self.json({"error": str(error), **({"fieldPath": error.field_path} if isinstance(error, ContentValidationError) and error.field_path else {})}, HTTPStatus.BAD_REQUEST)
         except OSError:
             self.json({"error": "無法讀取或儲存本機草稿，請確認資料夾可寫入後再重試。"}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
@@ -310,7 +277,7 @@ class StudioHandler(SimpleHTTPRequestHandler):
             lang = payload.get("lang")
             if lang not in LANGS:
                 raise ValueError("未知的語言。")
-            html = preview(data, payload.get("page"), lang)
+            html = preview(data, payload.get("page"), lang, payload.get("entry"))
             self.reply(html.encode("utf-8"), "text/html; charset=utf-8")
             return
         if path not in ("/api/save", "/api/reconcile", "/api/discard", "/api/export"):

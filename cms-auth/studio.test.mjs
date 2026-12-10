@@ -126,7 +126,7 @@ test("an unavailable storage key leaves the source usable and allows an explicit
   } finally { app.restore(); }
 });
 
-test("preview rendering follows static asset HTML redirects", async () => {
+test("preview rendering follows same-origin static template redirects", async () => {
   const app = setup();
   try {
     await app.login();
@@ -134,10 +134,10 @@ test("preview rendering follows static asset HTML redirects", async () => {
     app.env.ASSETS.fetch = async request => {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/admin/preview/")) {
-        if (url.pathname.endsWith(".html")) return new Response(null, {
+        if (url.pathname.endsWith(".json")) return new Response(null, {
           status: 307, headers: {Location: url.pathname.slice(0, -5)},
         });
-        url.pathname += ".html";
+        url.pathname += ".json";
         return assets(new Request(url));
       }
       return assets(request);

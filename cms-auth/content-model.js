@@ -52,35 +52,52 @@ function validText(value) { return typeof value === "string" && value.length <= 
 function safeImage(value) {
   return typeof value === "string" && (/^\/?assets\/img\/[a-zA-Z0-9_./-]+\.(?:png|jpe?g|webp)$/.test(value) && !value.includes(".."));
 }
+const fieldNames = {
+  home: "首頁文字", waterproofing: "防水產品", company: "公司資訊", media: "網站圖片", stone: "仿石塗料", epoxy: "環氧地坪", articles: "技術文章", solutions: "施作部位",
+  zh: "中文", en: "英文", products: "塗層產品", steps: "施工步驟", swatches: "色卡", series: "系統", sections: "內容段落",
+  name: "名稱", title: "頁面標題", desc: "內容說明", lead: "開頭介紹", kw: "搜尋關鍵字", h1: "頁面大標題", intro: "導言",
+  h: "段落標題", p: "段落文字", list: "條列內容", table: "表格", head: "表格欄位", rows: "資料列", cells: "儲存格",
+  spec: "規格", k: "規格項目", v: "規格數值", feat: "產品特點", faq: "常見問題", q: "問題", a: "回答", use: "適用部位",
+  href: "連結網址", link: "段落連結", text: "顯示文字", hero: "主圖", img: "圖片", photo: "照片", alt: "圖片說明", date: "發布日期",
+  tag: "簡短介紹", tagline: "簡短介紹", code: "色號", qty: "建議用量", pack: "包裝", tool: "施工工具", gap: "施工間隔", step: "步驟代號",
+  photocap: "照片說明", nav: "選單名稱", slug: "頁面代號", id: "系統代號", draft: "草稿狀態", archived: "顯示設定",
+};
+function fieldCheck(condition, message, path) {
+  if (condition) return;
+  const label = path.map(key => typeof key === "number" ? "第 " + (key + 1) + " 項" : fieldNames[key] || "內容").join(" ／ ");
+  const error = new StudioError(label ? label + "：" + message : message);
+  error.fieldPath = path;
+  throw error;
+}
 function schemaCheck(value, schema, path, complete) {
-  if (value === null) { check(schema.nullable || schema.type === "null", path + "請填寫內容。"); return; }
-  check(schema.type !== "null", path + "目前為固定的系統設定。");
+  const ensure = (condition, message, suffix = []) => fieldCheck(condition, message, [...path, ...suffix]);
+  if (value === null) { ensure(schema.nullable || schema.type === "null", "請填寫內容。"); return; }
+  ensure(schema.type !== "null", "目前為固定的系統設定。");
   if (schema.type === "object") {
-    check(value && !Array.isArray(value) && typeof value === "object", path + "的格式不正確。");
-    check(Object.keys(value).every(key => Object.hasOwn(schema.fields, key) || key === "draft"), path + "包含未知欄位。");
-    for (const key of schema.required) check(Object.hasOwn(value, key), path + "缺少必要欄位。");
+    ensure(value && !Array.isArray(value) && typeof value === "object", "內容格式不正確。");
+    ensure(Object.keys(value).every(key => Object.hasOwn(schema.fields, key) || key === "draft"), "包含無法辨識的欄位。");
+    for (const key of schema.required) ensure(Object.hasOwn(value, key), "缺少必要欄位。", [key]);
     for (const [key, item] of Object.entries(value)) {
-      if (key === "draft") { check(typeof item === "boolean", "草稿設定不正確。"); continue; }
-      schemaCheck(item, schema.fields[key], path + "／" + key, complete);
+      if (key === "draft") { ensure(typeof item === "boolean", "草稿設定不正確。", [key]); continue; }
+      schemaCheck(item, schema.fields[key], [...path, key], complete);
       if (["img", "hero", "photo"].includes(key) && typeof item === "string") {
-        check(safeImage(item) || slug.test(item) ||
-          /^(?:photo|floor|stone|uploads)\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp)$/.test(item), "圖片請使用網站圖片或上傳圖片。");
+        ensure(safeImage(item) || slug.test(item) || /^(?:photo|floor|stone|uploads)\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp)$/.test(item), "請使用網站圖片或上傳圖片。", [key]);
       }
       if (key === "href" && item) {
-        check(!/[\u0000-\u001f\u007f]/.test(item), "連結網址不可包含控制字元。");
+        ensure(!/[\u0000-\u001f\u007f]/.test(item), "網址不可包含隱藏控制字元。", [key]);
         let parsed;
-        try { parsed = new URL(item, "https://huiyingmaterials.com/"); } catch { throw new StudioError("連結網址不正確。"); }
-        check(["https:", "http:", "mailto:", "tel:"].includes(parsed.protocol), "請使用網站、Email 或電話連結。");
+        try { parsed = new URL(item, "https://huiyingmaterials.com/"); } catch { ensure(false, "網址格式不正確。", [key]); }
+        ensure(["https:", "http:", "mailto:", "tel:"].includes(parsed.protocol), "請使用網站、Email 或電話連結。", [key]);
       }
     }
-    if (complete && Object.hasOwn(value, "name")) check(value.name.trim(), path + "請填寫名稱。");
+    if (complete && Object.hasOwn(value, "name")) ensure(value.name.trim(), "請填寫名稱。", ["name"]);
   } else if (schema.type === "array") {
-    check(Array.isArray(value) && value.length <= 200, path + "的清單格式不正確。");
-    value.forEach(item => schemaCheck(item, schema.item, path, complete));
+    ensure(Array.isArray(value) && value.length <= 200, "請使用不超過 200 項的清單。");
+    value.forEach((item, index) => schemaCheck(item, schema.item, [...path, index], complete));
   } else if (schema.type === "string") {
-    check(validText(value) && !/[<>]/.test(value), path + "請輸入文字，使用 **文字** 可以標示粗體。");
-  } else if (schema.type === "number") check(Number.isFinite(value), path + "請輸入數字。");
-  else if (schema.type === "boolean") check(typeof value === "boolean", path + "設定不正確。");
+    ensure(validText(value), "請輸入不超過 10,000 字的文字，使用 **文字** 可以標示粗體。");
+  } else if (schema.type === "number") ensure(Number.isFinite(value), "請輸入有效數字。");
+  else if (schema.type === "boolean") ensure(typeof value === "boolean", "設定格式不正確。");
 }
 export function selectedSections(data, sections) {
   const chosen = sections === undefined ? Object.keys(data) : sections;
@@ -128,7 +145,7 @@ export function validate(data, complete = false, sections) {
       !/[<>"\\%\r\n]/.test(data.company[key])), "公司資訊請填寫一般文字，勿加入程式碼或換行。");
     if (chosen.has("company")) {
       check(["name_zh", "name_en", "tel1", "email", "address_zh", "address_en"].every(key => data.company[key].trim()), "公司名稱、主要電話、信箱及地址尚未填齊。");
-      check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.company.email), "請填寫有效的公司信箱。");
+      fieldCheck(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.company.email), "請填寫有效的公司信箱。", ["company", "email"]);
     }
   }
   if (data.media) {
@@ -144,13 +161,13 @@ export function validate(data, complete = false, sections) {
       check(Array.isArray(entries) && entries.length <= 200, "內容清單格式不正確。");
       const slugs = new Set();
       for (const entry of entries) {
-        schemaCheck(entry, schemas[kind], kind, chosen.has(kind) && !entry.draft);
+        schemaCheck(entry, schemas[kind], [kind, lang, ...(["articles", "solutions"].includes(kind) ? [entries.indexOf(entry)] : [])], chosen.has(kind) && !entry.draft);
         if (["articles", "solutions"].includes(kind)) {
           check(slug.test(entry.slug) && !slugs.has(entry.slug), "頁面代號不能重複，請使用英文小寫與數字。");
           slugs.add(entry.slug);
           if (chosen.has(kind) && !entry.draft) {
-            check((entry.title || "").trim() && (entry.lead || "").trim(), "請填寫頁面標題及介紹文字。");
-            if (kind === "articles") check(/^\d{4}-\d{2}-\d{2}$/.test(entry.date) && Number.isFinite(Date.parse(entry.date)), "請填寫有效的文章日期。");
+            for (const key of ["title", "lead"]) fieldCheck((entry[key] || "").trim(), "請填寫必要內容。", [kind, lang, entries.indexOf(entry), key]);
+            if (kind === "articles") fieldCheck(/^\d{4}-\d{2}-\d{2}$/.test(entry.date) && Number.isFinite(Date.parse(entry.date)), "請填寫有效的文章日期。", [kind, lang, entries.indexOf(entry), "date"]);
           }
         }
       }

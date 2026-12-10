@@ -19,6 +19,7 @@ test("online workbench saves, reviews, publishes and verifies the deployed versi
   assert.equal(run("saveBlocked"), false);
   assert.equal(elements.get("review-dialog").open, false);
   assert(elements.get("deployment-status").children.includes("網站已更新。"));
+  assert(elements.get("status").textContent.includes("已上線"), "The main status must agree with the completed deployment");
   assert.equal(app.stored.size, 0);
   assert(!app.calls.some(call => call.url.endsWith("/export")));
 });

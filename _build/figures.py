@@ -109,7 +109,8 @@ def wall(layers, *, w=372, h=290, marked=None, rev=False, lang="zh"):
     """垂直層疊剖面（牆體）：由外而內"""
     x0, y0, hh = 16, 26, 168
     F = FILLS_REV if rev else FILLS
-    o = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="牆體剖面示意">',
+    aria = "牆體剖面示意" if lang == "zh" else "External wall build-up diagram"
+    o = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="{aria}">',
          DEFS_REV if rev else DEFS]
     o.append(f'<text x="{x0}" y="16" class="lay-l">{"室外" if lang == "zh" else "Outside"}</text>')
     o.append(f'<text x="{w-14}" y="16" class="lay-l" text-anchor="end">{"室內" if lang == "zh" else "Inside"}</text>')
@@ -141,7 +142,8 @@ def corner(*, w=520, h=290, rev=False, lang="zh"):
     red = "#D8CFB4" if rev else "#24506B"
     box = "#12303F" if rev else "#FCFCFB"
     hp = "url(#h135r)" if rev else "url(#h135)"
-    o = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="浴室防水翻邊剖面示意">',
+    aria = "浴室防水翻邊剖面示意" if Z else "Bathroom waterproofing upstand and gully diagram"
+    o = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="{aria}">',
          DEFS_REV if rev else DEFS]
     o.append('<g>')
     # 結構體
@@ -179,7 +181,8 @@ def water_sides(*, w=520, h=282, rev=False, lang="zh"):
     red = "#D8CFB4" if rev else "#24506B"
     arw = "#8FA6B8" if rev else "#7A8493"
     hp = "url(#h135r)" if rev else "url(#h135)"
-    o = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="迎水面與背水面對照示意">',
+    aria = "迎水面與背水面對照示意" if Z else "Positive and negative side waterproofing diagram"
+    o = [f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="{aria}">',
          DEFS_REV if rev else DEFS, '<g>']
     o.append(f'<rect x="228" y="34" width="58" height="168" fill="{hp}" stroke="{ink}"/>')
     o.append(f'<rect x="218" y="34" width="10" height="168" fill="{sol}"/>')

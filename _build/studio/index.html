@@ -15,7 +15,7 @@
       <h1>網站編輯工作台</h1>
     </div>
     <div class="actions">
-      <a id="advanced-link" href="/admin/classic.html" title="維護人員使用的原有管理介面" hidden>進階管理</a>
+      <a class="help-link" href="/admin/demo/" target="_blank" rel="noopener">使用教學</a>
       <form id="logout" action="/admin/logout" method="post" hidden><button type="submit">登出</button></form>
       <button id="undo" type="button" disabled>復原上一步</button>
       <button id="save" type="button" disabled>立即儲存</button>
@@ -23,14 +23,15 @@
     </div>
   </header>
   <main>
-    <section class="welcome" aria-label="操作說明">
-      <div><strong>今天想調整哪裡？</strong><p id="storage-description">修改文字或管理產品，草稿會自動儲存在這台電腦。</p></div>
-      <ol class="steps"><li>修改內容</li><li>預覽與檢查</li><li id="publish-step">交給維護人員發布</li></ol>
+    <section id="welcome" class="welcome" aria-label="第一次使用提示">
+      <div><strong>第一次使用？先練習 3 分鐘</strong><p><a href="/admin/demo/" target="_blank" rel="noopener">開啟操作教學</a>，練習修改、預覽與發布，不會更動正式網站。</p><p id="storage-description">草稿會自動儲存在這台電腦。</p></div>
+      <div class="welcome-actions"><ol class="steps"><li>修改內容</li><li>預覽與檢查</li><li id="publish-step">交給維護人員發布</li></ol><button id="dismiss-welcome" type="button">略過提示</button></div>
     </section>
     <div class="save-bar">
       <span class="status" id="status" role="status">正在載入內容…</span>
-      <span class="draft-note">目前編輯的是草稿</span>
+      <span id="draft-status" class="draft-note">正在確認草稿狀態…</span>
     </div>
+    <div id="save-problem" class="notice" role="alert" hidden></div>
     <div id="recovery" class="notice" hidden>
       <p>這份內容已有新版本。可以逐項確認要保留的修改，合併後繼續編輯。</p>
       <div class="actions">
@@ -44,14 +45,15 @@
     <div id="deployment-status" class="notice" role="status" hidden></div>
     <div id="editing-surface">
     <nav aria-label="工作區" class="tabs">
-      <button id="page-tab" type="button" aria-pressed="true" aria-controls="page-workspace">修改首頁文字</button>
-      <button id="catalog-tab" type="button" aria-pressed="false" aria-controls="catalog-workspace">管理防水產品</button>
-      <button id="company-tab" type="button" aria-pressed="false" aria-controls="company-workspace">公司與聯絡資訊</button>
-      <button id="media-tab" type="button" aria-pressed="false" aria-controls="media-workspace">網站圖片</button>
-      <button id="content-tab" type="button" aria-pressed="false" aria-controls="content-workspace">其他產品與文章</button>
+      <button id="page-tab" type="button" aria-pressed="true" aria-controls="page-workspace media-workspace content-workspace">修改網站</button>
+      <button id="catalog-tab" type="button" aria-pressed="false" aria-controls="catalog-workspace content-workspace">產品管理</button>
       <button id="inquiries-tab" type="button" aria-pressed="false" aria-controls="inquiries-workspace">客戶詢價</button>
-      <button id="history-tab" type="button" aria-pressed="false" aria-controls="history-workspace">發布紀錄與還原</button>
+      <button id="media-tab" type="button" hidden aria-pressed="false" aria-controls="media-workspace">網站圖片</button>
+      <button id="content-tab" type="button" hidden aria-pressed="false" aria-controls="content-workspace">產品與文章</button>
     </nav>
+    <nav class="settings-links" aria-label="網站設定"><span>網站設定</span><button id="company-tab" type="button" aria-pressed="false" aria-controls="company-workspace">公司與聯絡資訊</button><button id="history-tab" type="button" aria-pressed="false" aria-controls="history-workspace">發布紀錄與還原</button></nav>
+    <div id="website-tools" class="task-tools"><label>要修改什麼？<select id="website-task"><option value="text">首頁文字</option><option value="media">首頁圖片</option><option value="articles">技術文章</option><option value="solutions">施作部位介紹</option></select></label><p>先修改草稿，再預覽，最後按上方按鈕檢查修改。</p></div>
+    <div id="product-tools" class="task-tools" hidden><label>產品類型<select id="product-type"><option value="waterproofing">防水材料</option><option value="stone">仿石塗料與色卡</option><option value="epoxy">環氧地坪</option></select></label><p>選擇要管理的產品類型，再編輯內容。</p></div>
     <section id="page-workspace" aria-labelledby="page-heading">
       <div class="bar">
         <div><h2 id="page-heading">修改首頁文字</h2><p>點選金色框線內的主標或引言，再於編輯欄修改。也可以直接選擇欄位。</p></div>
@@ -78,20 +80,20 @@
       </div>
     </section>
     <section id="company-workspace" aria-labelledby="company-heading" hidden>
-      <div class="bar"><div><h2 id="company-heading">公司與聯絡資訊</h2><p>電話、信箱與地址會一起帶入網站各頁。</p></div></div>
+      <div class="bar"><div><h2 id="company-heading">公司與聯絡資訊</h2><p>電話、信箱與地址會一起帶入網站各頁。</p></div><button id="preview-company" type="button">預覽公司頁</button></div>
       <div id="company-fields" class="form-grid"></div>
     </section>
     <section id="media-workspace" aria-labelledby="media-heading" hidden>
-      <div class="bar"><div><h2 id="media-heading">網站圖片</h2><p>更換首頁主圖，並填寫照片說明。圖片會先加入草稿，確認後再發布。</p></div></div>
+      <div class="bar"><div><h2 id="media-heading">首頁圖片</h2><p>更換主圖，並填寫照片說明。圖片會先加入草稿，確認後再發布。</p></div><button id="preview-media" type="button">預覽首頁</button></div>
       <label>語言<select id="media-language"><option value="zh">中文</option><option value="en">English</option></select></label>
       <div id="media-fields" class="form-grid"></div>
     </section>
     <section id="content-workspace" aria-labelledby="content-heading" hidden>
-      <div class="bar"><div><h2 id="content-heading">其他產品與文章</h2><p>選擇內容後，展開要修改的段落。內容會自動儲存草稿。</p></div></div>
+      <div class="bar"><div><h2 id="content-heading">產品與文章</h2><p>先填主要內容，其他設定可視需要展開。修改會自動儲存草稿。</p></div><button id="preview-content" type="button">預覽這個頁面</button></div>
       <div class="catalog-tools">
-        <label>內容分類<select id="content-section"><option value="stone">仿石塗料與色卡</option><option value="epoxy">環氧地坪</option><option value="articles">技術文章</option><option value="solutions">施作部位</option></select></label>
+        <label hidden>內容分類<select id="content-section"><option value="stone">仿石塗料與色卡</option><option value="epoxy">環氧地坪</option><option value="articles">技術文章</option><option value="solutions">施作部位</option></select></label>
         <label>語言<select id="content-language"><option value="zh">中文</option><option value="en">English</option></select></label>
-        <label id="content-entry-label">選擇頁面<select id="content-entry"></select></label>
+        <label id="content-entry-label">選擇內容<select id="content-entry"></select></label>
         <button id="add-content" type="button" hidden>新增文章</button>
       </div>
       <div id="content-fields" class="structured-form"></div>
@@ -99,6 +101,7 @@
     <section id="inquiries-workspace" aria-labelledby="inquiries-heading" hidden>
       <div class="bar"><div><h2 id="inquiries-heading">客戶詢價</h2><p>網站送出的詢價會集中顯示在這裡，可直接查看聯絡方式與需求。</p></div><button id="refresh-inquiries" type="button">重新整理詢價</button></div>
       <div id="inquiry-list" role="status"></div>
+      <nav id="inquiry-pagination" class="pagination" aria-label="詢價分頁" hidden><button id="inquiries-prev" type="button">上一頁</button><span id="inquiries-page" role="status"></span><button id="inquiries-next" type="button">下一頁</button></nav>
     </section>
     <section id="history-workspace" aria-labelledby="history-heading" hidden>
       <div class="bar"><div><h2 id="history-heading">發布紀錄與還原</h2><p>選擇舊版本會先載入成草稿。預覽確認並發布後，網站才會更新。</p></div><button id="refresh-history" type="button">重新整理紀錄</button></div>
@@ -140,6 +143,7 @@
     <details><summary>備份與復原草稿</summary><div class="actions">
       <button id="backup-manual" type="button">下載草稿備份</button>
       <label class="file-button">匯入草稿備份<input id="import-manual" type="file" accept=".json,application/json"></label>
+      <a id="advanced-link" href="/admin/classic.html" title="維護人員使用的原有管理介面" hidden>維護人員：進階管理</a>
     </div></details>
     <button id="reset" type="button" disabled>捨棄全部草稿修改</button>
   </footer>
@@ -158,10 +162,17 @@
       <div class="dialog-footer"><button id="save-product" class="primary" type="submit">儲存並返回清單</button></div>
     </form>
   </dialog>
+  <dialog id="content-preview-dialog" class="preview-dialog" aria-labelledby="content-preview-heading">
+    <div class="bar"><div><h2 id="content-preview-heading">草稿預覽</h2><p>這是尚未發布的內容，正式網站尚未更新。</p></div><button id="close-content-preview" type="button">返回編輯</button></div>
+    <div class="actions preview-tools"><label>預覽寬度<select id="content-viewport"><option value="desktop">桌機</option><option value="mobile">手機</option></select></label><button id="refresh-content-preview" type="button">重新載入預覽</button></div>
+    <p id="preview-error" role="alert" hidden></p>
+    <div class="frame-wrap"><iframe id="content-preview" title="目前內容的草稿預覽" sandbox="allow-same-origin"></iframe></div>
+  </dialog>
   <dialog id="review-dialog" aria-labelledby="review-heading">
     <div class="bar"><h2 id="review-heading">確認這次的修改</h2><button id="close-review" type="button">繼續編輯</button></div>
     <p id="review-description">請確認修改內容與預覽，再下載送審檔交給維護人員發布。</p>
     <ul id="change-summary" class="summary-list"></ul>
+    <p id="review-unselected" class="hint"></p>
     <h3>內容檢查</h3>
     <fieldset id="publish-sections"><legend>這次要發布哪些內容？</legend></fieldset>
     <div id="review-issues" role="status"></div>

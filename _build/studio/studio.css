@@ -25,7 +25,7 @@ button { cursor: pointer; }
 button, select { min-height: 44px; }
 button:hover:not(:disabled) { border-color: var(--green); }
 button:disabled { opacity: .55; cursor: default; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible {
   outline: 2px solid #1b754c;
   outline-offset: 2px;
 }
@@ -41,6 +41,8 @@ p { color: #4d5b50; }
 main { max-width: 1452px; margin: auto; padding: 1rem; }
 .welcome { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1.25rem; background: #eaf1e9; border-radius: .75rem; margin-bottom: 1rem; }
 .welcome strong { font-size: 1.2rem; }
+.welcome-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.welcome p { font-size: .9rem; }
 .steps { display: flex; flex-wrap: wrap; gap: 1.75rem; padding-left: 1.25rem; font-size: .9rem; }
 .save-bar { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; margin-bottom: 1rem; }
 .status { min-height: 1.5rem; color: var(--green); }
@@ -48,6 +50,14 @@ main { max-width: 1452px; margin: auto; padding: 1rem; }
 .status.error, #product-error { color: #a22720; }
 .tabs { display: flex; gap: .5rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .tabs button { padding: .7rem 1rem; font-weight: 650; }
+.tabs > button:not([hidden]) { flex: 1; }
+.settings-links { display: flex; flex-wrap: wrap; gap: .25rem .65rem; align-items: center; justify-content: flex-end; margin: -.5rem 0 1rem; }
+.settings-links > span { color: #647166; font-size: .85rem; }
+.settings-links button { background: transparent; border-color: transparent; font-size: .875rem; padding: .35rem .5rem; }
+.settings-links [aria-pressed="true"] { text-decoration: underline; background: #e6ede5; border-color: var(--border); }
+.task-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; padding: .8rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); border-radius: .5rem; background: white; }
+.task-tools label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-weight: 650; }
+.task-tools p { font-size: .875rem; }
 .bar { margin-bottom: .85rem; }
 .editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 290px); gap: .85rem; }
 .frame-wrap { min-width: 0; background: #e5e9e4; border: 1px solid var(--border); border-radius: .5rem; overflow: hidden; }
@@ -81,7 +91,8 @@ tbody tr:last-child td { border: 0; }
 #catalog-preview-panel { margin-top: 1rem; }
 dialog { width: min(640px, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); padding: 1rem; }
 dialog::backdrop { background: #15261f88; }
-#product-form fieldset { border: 1px solid var(--border); margin: .75rem 0; }
+#product-form fieldset { min-inline-size: 0; border: 1px solid var(--border); margin: .75rem 0; padding: .75rem; }
+.list-row > * { min-width: 0; }
 .list-row { display: flex; gap: .4rem; margin-bottom: .4rem; }
 .list-row input { flex: 1; min-width: 0; }
 #product-error:not(:empty) { margin: .5rem 0; }
@@ -102,8 +113,8 @@ dialog::backdrop { background: #15261f88; }
 .structured-form .field { margin: .7rem 0; }
 .content-item { margin: .6rem 0; padding: .6rem; border: 1px solid var(--border); border-radius: .4rem; }
 summary { cursor: pointer; font-weight: 600; }
-.image-editor { display: grid; align-content: start; gap: .6rem; }
-.image-editor img { width: 100%; max-height: 240px; object-fit: contain; border: 1px solid var(--border); background: #f2f4ef; }
+.image-editor { display: grid; align-content: start; gap: .6rem; min-width: 0; max-width: 100%; }
+.image-editor img { display: block; min-width: 0; width: 100%; max-width: 100%; max-height: 240px; object-fit: contain; border: 1px solid var(--border); background: #f2f4ef; }
 .file-button { display: inline-flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-height: 44px; padding: .5rem .7rem; background: white; border: 1px solid var(--border); border-radius: .4rem; cursor: pointer; }
 .file-button input { max-width: 100%; font-size: .85rem; }
 .checkbox-label, #publish-sections label { display: flex; align-items: center; gap: .55rem; padding: .4rem 0; }
@@ -111,6 +122,17 @@ summary { cursor: pointer; font-weight: 600; }
 #publish-sections { border: 1px solid var(--border); margin: 1rem 0; padding: .6rem .8rem; }
 .record-card { background: white; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; margin-bottom: .8rem; display: grid; gap: .6rem; }
 .record-card button { justify-self: start; }
+.record-card { overflow-wrap: anywhere; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: .75rem; flex-wrap: wrap; margin-top: 1rem; }
+.preview-dialog { width: min(1120px, calc(100% - 2rem)); }
+.preview-tools { margin: .5rem 0 1rem; }
+.preview-tools label { display: flex; align-items: center; gap: .5rem; }
+#preview-error { color: #a22720; padding: .75rem; background: #fff2ec; margin-bottom: .75rem; }
+#save-problem button, #preview-error button, #review-issues > button { margin: .5rem; }
+.advanced-fields { padding: .75rem; background: #f6f7f3; border: 1px solid var(--border); border-radius: .4rem; margin: .75rem 0; }
+fieldset, legend { max-width: 100%; }
+legend { overflow-wrap: anywhere; }
+input, textarea, select { max-width: 100%; }
 .preserve-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 #merge-fields fieldset { border: 1px solid var(--border); padding: .8rem; margin-top: .8rem; }
 #merge-fields p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; margin: .5rem 0; }
@@ -123,9 +145,52 @@ summary { cursor: pointer; font-weight: 600; }
   .mast .actions { width: 100%; }
   .mast .primary { flex: 1; }
   .steps { gap: 1.5rem; }
-  td .actions { min-width: 180px; }
   .welcome .steps { display: none; }
   .welcome { padding: .8rem; }
-  .tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .tabs button { padding: .55rem .65rem; font-size: .9rem; }
+  .table-wrap { background: transparent; border: 0; overflow: visible; }
+  .table-wrap table, .table-wrap tbody { display: block; }
+  .table-wrap thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #products tr { display: block; background: white; border: 1px solid var(--border); border-radius: .5rem; margin-bottom: .8rem; padding: .6rem; }
+  #products td { display: block; padding: .4rem; border: 0; }
+  #products td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; color: #57645a; font-size: .8rem; margin-bottom: .2rem; }
+  #products td .actions { min-width: 0; gap: .4rem; }
+  #products td .actions button { flex: 1 1 40%; }
+}
+@media (max-width: 520px) {
+  .mast { padding: .7rem .8rem; gap: .5rem; }
+  .eyebrow { display: none; }
+  h1 { font-size: 1.35rem; }
+  h2 { font-size: 1.2rem; }
+  .mast .actions { gap: .4rem; }
+  .mast .actions > button { padding: .45rem .55rem; font-size: .875rem; }
+  .mast .actions .primary { flex-basis: 100%; }
+  .mast .actions > a { margin-right: auto; }
+  .welcome { gap: .4rem; margin-bottom: .7rem; }
+  .welcome strong { font-size: 1rem; }
+  .welcome-actions { width: 100%; justify-content: flex-end; }
+  .welcome-actions button { padding: .2rem .5rem; font-size: .85rem; }
+  main { padding: .75rem; }
+  .save-bar { font-size: .875rem; gap: .2rem; }
+  .settings-links { justify-content: flex-start; gap: .25rem; }
+  .settings-links > span { flex-basis: 100%; }
+  .settings-links button { font-size: .8rem; }
+  .task-tools { padding: .65rem; }
+  .task-tools label, .task-tools select { width: 100%; }
+  .task-tools p { font-size: .8rem; }
+  .bar .actions, .catalog-tools, .catalog-tools label { width: 100%; }
+  .catalog-tools { padding: .75rem; gap: .65rem; }
+  .catalog-tools input, .catalog-tools select { width: 100%; min-width: 0; }
+  .catalog-tools p { margin-left: 0; }
+  dialog { width: calc(100% - 1rem); max-height: calc(100dvh - 1rem); padding: .75rem; }
+  .list-row { flex-direction: column; padding-bottom: .6rem; margin-bottom: .7rem; border-bottom: 1px solid var(--border); }
+  .list-row input, .list-row button { width: 100%; flex: auto; }
+  .structured-form, .form-grid { padding: .65rem; }
+  .structured-form fieldset { padding: .55rem; }
+  .content-item { padding: .4rem; }
+  .dialog-footer { bottom: -.75rem; }
+  .dialog-footer button { width: 100%; }
+  .file-button { min-width: 0; width: 100%; }
+  .file-button input { width: 100%; min-width: 0; }
 }

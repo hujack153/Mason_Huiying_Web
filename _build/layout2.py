@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """長仿宋版型：圖紙標題欄、頁首、頁尾"""
-from html import escape
+from html import escape, unescape
+from urllib.parse import urlencode
 
 SITE = "https://huiyingmaterials.com"
 
@@ -124,7 +125,8 @@ def head(lang, title, desc, path, *, ld="", depth=0, kw=None, art=False, preload
         o.append(f'<link rel="preload" as="image" href="{preload}" fetchpriority="high">')
     if ld:
         o.append(ld)
-    o.append('</head>\n<body>')
+    skip = "跳到主要內容" if lang == "zh" else "Skip to main content"
+    o.append(f'</head>\n<body>\n<a class="skip-link" href="#main-content">{skip}</a>')
     return "\n".join(o)
 
 
@@ -136,38 +138,61 @@ def titleblock(lang, key, extra=None):
 def masthead(lang, active, depth=0):
     t = T[lang]
     up = "../" * depth
+    page_up = page_prefix(lang, depth)
     other = "en" if lang == "zh" else "zh"
-    ON = ' class="on"'
+    ON = ' class="on" aria-current="page"'
     links = "".join(
-        f'<a href="{up}{h}"{ON if h == active else ""}>{l}</a>'
+        f'<a href="{page_up}{h}"{ON if h == active else ""}>{l}</a>'
         for l, h in t["nav"])
     al, ah = t["ask"]
     ask_cls = "ask on" if ah == active else "ask"
+    ask_current = ' aria-current="page"' if ah == active else ""
+    category = {"waterproofing.html": "waterproofing", "stone.html": "stone", "epoxy.html": "epoxy"}.get(active, "")
+    item = next((label for label, href in t["nav"] if href == active), "") if category else ""
     return f'''
 <header class="masthead">
   <div class="page">
-    <a class="mark" href="{up}index.html">
+    <a class="mark" href="{page_up}index.html">
       <img src="{up}assets/img/brand/logo-ink.png" alt="Huiying materials" width="115" height="40">
       <span class="nm">{t["co"]}<small>Huiying materials</small></span>
     </a>
-    <button class="navbtn" id="navBtn" aria-label="{t["menu"]}" aria-expanded="false">{t["menu"]}</button>
-    <nav class="nav" id="nav">
+    <button class="navbtn" id="navBtn" aria-label="{t["menu"]}" aria-controls="nav" aria-expanded="false">{t["menu"]}</button>
+    <nav class="nav" id="nav" aria-label="{"主要導覽" if lang == "zh" else "Main navigation"}">
       {links}
-      <a class="{ask_cls}" href="{up}{ah}">{al}</a>
+      <a class="{ask_cls}" href="{inquiry_href(lang, depth, category=category, name=item)}"{ask_current}>{al}</a>
       <a class="lang" id="langSwitch" data-target="{other}" href="#" title="{t["switch_t"]}" hreflang="{other}">{t["switch"]}</a>
     </nav>
   </div>
-</header>'''
+</header>
+<main id="main-content" tabindex="-1">'''
 
 
-def ask_band(lang, depth=0):
+def page_prefix(lang, depth=0):
+    """Page links stay in the selected language; assets stay relative to site root."""
+    return "../" * max(0, depth - (1 if lang == "en" else 0))
+
+
+def inquiry_href(lang, depth=0, *, category="", name=""):
+    """Keep the selected material or application visible in the enquiry form."""
+    query = {}
+    if category:
+        query["category"] = category
+    if name:
+        query["item"] = unescape(name.replace("<b>", "").replace("</b>", ""))
+    url = page_prefix(lang, depth) + "contact.html"
+    if query:
+        url += "?" + urlencode(query)
+    return escape(url, quote=True)
+
+
+def ask_band(lang, depth=0, *, category="", name="", heading=None, text=None, button=None):
     t = T[lang]
     up = "../" * depth
     return f'''
 <section class="ask-band">
   <div class="page">
-    <div><h2>{t["ask_h"]}</h2><p>{t["ask_p"]}</p></div>
-    <a class="btn" href="{up}contact.html">{t["ask_b"]}</a>
+    <div><h2>{t["ask_h"] if heading is None else heading}</h2><p>{t["ask_p"] if text is None else text}</p></div>
+    <a class="btn" href="{inquiry_href(lang, depth, category=category, name=name)}">{t["ask_b"] if button is None else button}</a>
   </div>
 </section>'''
 
@@ -185,9 +210,11 @@ def phone_links(lang):
 def foot(lang, depth=0):
     t = T[lang]
     up = "../" * depth
-    prod = "".join(f'<li><a href="{up}{h}">{l}</a></li>' for l, h in t["f_links"])
-    info = "".join(f'<li><a href="{up}{h}">{l}</a></li>' for l, h in t["f_info_links"])
+    page_up = page_prefix(lang, depth)
+    prod = "".join(f'<li><a href="{page_up}{h}">{l}</a></li>' for l, h in t["f_links"])
+    info = "".join(f'<li><a href="{page_up}{h}">{l}</a></li>' for l, h in t["f_info_links"])
     return f'''
+</main>
 <footer class="foot">
   <div class="page">
     <div class="grid">
@@ -218,9 +245,10 @@ def foot(lang, depth=0):
 def hero(lang, *, photo, h1, lead, tag=None, figure=None, acts=None, sub=False, editable=False, photo_alt=""):
     """深色滿版大圖版頭。sub=True 用於次要頁面：固定框高，讓底圖在
        各產品線／部位頁一律等大，不受標題行數或剖面圖層數影響。"""
-    right = f'<div>{figure}</div>' if figure else ""
-    if figure and sub:
-        caption = "剖面圖與技術說明" if lang == "zh" else "Build-up diagram and details"
+    right = ""
+    if figure:
+        caption = (("剖面圖與技術說明" if sub else "查看材料系統示意圖") if lang == "zh"
+                   else ("Build-up diagram and details" if sub else "View material system diagrams"))
         right = f'<details class="hero-detail" open><summary>{caption}</summary>{figure}</details>'
     a = ""
     if acts:
@@ -234,7 +262,7 @@ def hero(lang, *, photo, h1, lead, tag=None, figure=None, acts=None, sub=False, 
       <p class="lead"{lead_key}>{lead}</p>{a}
     </div>{right}'''
     wrap = "hero-2col" if figure else ""
-    cls = "hero sub" if sub else "hero"
+    cls = "hero sub" if sub else "hero home"
     return f'''
 <div class="{cls}">
   <img src="{photo}" alt="{escape(photo_alt, quote=True)}" fetchpriority="high" decoding="async">

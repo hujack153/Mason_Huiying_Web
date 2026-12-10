@@ -1,4 +1,5 @@
-import {StudioError, check, encode, decode, fingerprint} from "./repository.js";
+import {StudioError, check, encode, decode, fingerprint, github} from "./repository.js";
+import {renderPreview} from "./preview.js";
 import {LANGS, validate} from "./content-model.js";
 import {getState, save, discard, publish, history, restore, upload, media} from "./studio-data.js";
 import {listInquiries} from "./inquiries.js";
@@ -42,10 +43,6 @@ async function authenticated(request, env) {
       session.origin === new URL(request.url).origin;
   } catch { return false; }
 }
-function escape(value) {
-  return String(value).replace(/[&<>"']/g, char => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[char]);
-}
-function rich(value) { return escape(value).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"); }
 async function previewAsset(request, env, path) {
   let url = new URL(path, request.url);
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -58,51 +55,14 @@ async function previewAsset(request, env, path) {
   }
   throw new StudioError("預覽暫時無法載入，請稍後重試。", 503);
 }
-function seriesRows(series, lang) {
-  const labels = lang === "zh" ? ["產品特性", "適用部位", "參考規格"] : ["Characteristics", "Applications", "Reference"];
-  return series.map((item, index) => {
-    const features = item.feat.map(value => "<li>" + rich(value) + "</li>").join("");
-    const spec = item.spec.map(row => "<div><span>" + rich(row.k) + "</span><b>" + rich(row.v) + "</b></div>").join("");
-    const separator = lang === "zh" ? "。" : ". ";
-    const cut = item.desc.indexOf(separator);
-    const brief = cut < 0 ? item.desc : item.desc.slice(0, cut + separator.length);
-    return `<details class="acc" id="${item.id}"><summary><span class="k">${String(index + 1).padStart(2, "0")}</span>
-      <span class="t"><h3>${rich(item.name)}</h3><span class="role">${rich(item.tagline)}</span></span>
-      <span class="brief">${rich(brief)}</span><span class="tg" aria-hidden="true"></span></summary>
-      <div class="rb"><p>${rich(item.desc)}</p><div class="cols">
-      <div><h5>${labels[0]}</h5><ul class="marks">${features}</ul></div>
-      <div><h5>${labels[1]}</h5><p class="use">${rich(item.use)}</p></div>
-      <div><h5>${labels[2]}</h5><div class="data">${spec}</div></div></div></div></details>`;
-  }).join("");
-}
 async function preview(request, env, body) {
-  check(["home", "waterproofing"].includes(body.page) && LANGS.includes(body.lang), "未知的預覽頁面。");
-  const asset = await previewAsset(request, env, `/admin/preview/${body.page}_${body.lang}.html`);
+  check(LANGS.includes(body.lang), "請選擇預覽語言。");
+  const asset = await previewAsset(request, env, `/admin/preview/templates_${body.lang}.json`);
   if (!asset.ok) throw new StudioError("預覽尚未準備完成，請稍後重試。", 503);
-  const count = body.data.waterproofing.zh.series.filter(item => !item.archived).length;
-  const zhNumbers = "零一二三四五六七八九十";
-  const zh = count <= 10 ? zhNumbers[count] : count < 20 ? "十" + zhNumbers[count - 10] : String(count);
-  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
-  const en = words[count] || String(count);
-  const series = body.data.waterproofing[body.lang].series.filter(item => !item.archived);
-  const replacements = {
-    "__STUDIO_HERO__": (() => {
-      const path = body.data.media?.home?.[body.lang]?.hero || "/assets/img/photo/hero-2.jpg";
-      return path.startsWith("/assets/img/uploads/") ? "admin/api/media?path=" + encodeURIComponent(path) : path.replace(/^\//, "");
-    })(),
-    "__STUDIO_ALT__": escape(body.data.media?.home?.[body.lang]?.alt || ""),
-    "__STUDIO_TITLE__": escape(body.data.home[body.lang].h1).replace(/\r?\n/g, "<br>"),
-    "__STUDIO_LEAD__": escape(body.data.home[body.lang].lead),
-    "__STUDIO_JUMP__": series.map(item => `<a href="#${item.id}">${rich(item.name)}</a>`).join(""),
-    "__STUDIO_ROWS__": seriesRows(series, body.lang),
-    "__STUDIO_COUNT__": String(count), "__STUDIO_COUNT_ZH__": zh,
-    "__STUDIO_COUNT_EN__": en[0].toUpperCase() + en.slice(1), "__STUDIO_COUNT_EN_LOWER__": en,
-  };
-  const html = (await asset.text()).replace(/__STUDIO_[A-Z_]+__/g, name => replacements[name] ?? name);
+  const html = renderPreview(await asset.json(), body);
   return new Response(html, {headers: {
     "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
-    "Content-Security-Policy": "script-src 'none'; object-src 'none'; frame-ancestors 'self'",
+    "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'none'; object-src 'none'; form-action 'none'; connect-src 'none'; frame-ancestors 'self'",
     "X-Robots-Tag": "noindex, nofollow",
   }});
 }
@@ -115,6 +75,13 @@ async function api(request, env) {
       const manifest = await env.ASSETS.fetch(new Request(new URL("/admin/deployment.json", request.url)));
       if (manifest.ok) state.references = (await manifest.json()).references || {};
       return json(state);
+    }
+    if (action === "connection") {
+      const configured = Boolean(env.ADMIN_PASSWORD && env.GITHUB_TOKEN && typeof env.STUDIO_ENCRYPTION_KEY === "string" && env.STUDIO_ENCRYPTION_KEY.length >= 32);
+      let readable = false;
+      try { readable = Boolean((await github(env, "/git/ref/heads/main")).object?.sha); } catch {}
+      return json({configured, readable, writeVerified: false,
+        message: readable ? "可以讀取網站內容。實際儲存成功後才能確認寫入權限。" : "暫時無法讀取網站內容，請維護人員檢查 GitHub 憑證及權限。"});
     }
     if (action === "history") return json(await history(env));
     if (action === "inquiries") {
@@ -156,6 +123,13 @@ export async function handleStudio(request, env, helpers) {
   const url = new URL(request.url);
   try {
     if (url.pathname === "/admin") return redirect("/admin/");
+    if (url.pathname === "/admin/login.js" && request.method === "GET") {
+      const asset = await env.ASSETS.fetch(request);
+      return new Response(asset.body, {status: asset.status, headers: {
+        "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow",
+      }});
+    }
     if (url.pathname === "/admin/login") {
       if (request.method === "GET") {
         return await authenticated(request, env) ? redirect("/admin/") :
@@ -188,9 +162,13 @@ export async function handleStudio(request, env, helpers) {
     headers.set("Cache-Control", "no-store");
     headers.set("X-Robots-Tag", "noindex, nofollow");
     headers.set("X-Frame-Options", "SAMEORIGIN");
+    if (url.pathname === "/admin/demo" || url.pathname.startsWith("/admin/demo/")) {
+      headers.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'self'");
+    }
     return new Response(asset.body, {status: asset.status, headers});
   } catch (error) {
-    return json({error: error instanceof StudioError ? error.message : "後台暫時無法完成操作，請保留草稿並稍後重試。"},
+    return json({error: error instanceof StudioError ? error.message : "後台暫時無法完成操作，請保留草稿並稍後重試。",
+      ...(error instanceof StudioError && error.fieldPath ? {fieldPath: error.fieldPath} : {})},
       error instanceof StudioError ? error.status : 503);
   }
 }

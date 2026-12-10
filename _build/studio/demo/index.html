@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-src 'none'">
+  <title>三分鐘使用教學｜暉盈官網後台</title>
+  <link rel="stylesheet" href="./demo.css">
+  <script type="module" src="./demo.js"></script>
+</head>
+<body>
+  <div class="practice-banner"><strong>練習模式</strong><span>這裡只有範例資料，儲存與模擬發布都不會影響正式網站。</span></div>
+  <header class="mast">
+    <div><span class="eyebrow">暉盈官網後台</span><h1>三分鐘，練習自己改網站</h1></div>
+    <a class="button" href="/admin/">離開教學，回到後台</a>
+  </header>
+  <main>
+    <p class="intro">跟著做一次修改、管理產品和發布。每一步都可以略過，也能隨時重新練習。</p>
+    <nav aria-label="教學進度" class="lesson-progress">
+      <button id="lesson-home" type="button" aria-current="step"><span>1</span>修改首頁文字<small id="lesson-home-state">練習中</small></button>
+      <button id="lesson-product" type="button"><span>2</span>管理範例產品<small id="lesson-product-state">尚未練習</small></button>
+      <button id="lesson-publish" type="button"><span>3</span>預覽與模擬發布<small id="lesson-publish-state">尚未練習</small></button>
+    </nav>
+    <p id="practice-status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="home-lesson" class="lesson" aria-labelledby="home-heading">
+      <div class="lesson-copy"><h2 id="home-heading" tabindex="-1">① 改一句首頁主標</h2><p>在下方輸入新文字，右側的範例預覽就會跟著變。這時存下的是草稿，還沒有上線。</p></div>
+      <div class="two-columns">
+        <div class="card">
+          <label for="practice-title">首頁主標</label>
+          <textarea id="practice-title" rows="3" maxlength="160"></textarea>
+          <p class="hint">試著改成「從屋頂到外牆，找到適合的材料」。</p>
+          <p id="home-save-state" class="save-state" role="status"></p>
+          <button id="practice-undo" type="button">復原上一步（練習）</button>
+          <div class="explanation"><strong>草稿和上線有什麼差別？</strong><p>草稿是你準備中的內容。最後確認發布，客戶才會看到修改。</p></div>
+        </div>
+        <div class="card preview-card"><span class="eyebrow">首頁草稿預覽 · 範例</span><div class="hero-preview"><span>HUIYING MATERIALS</span><h3 id="home-preview-title"></h3><p>防水材料、外牆塗裝與地坪系統。</p></div><p class="hint">只示範文字變化，正式頁面請用後台的預覽確認。</p></div>
+      </div>
+    </section>
+
+    <section id="product-lesson" class="lesson" aria-labelledby="product-heading" hidden>
+      <div class="lesson-copy"><h2 id="product-heading" tabindex="-1">② 修改、隱藏與恢復範例產品</h2><p>改一個產品名稱或適用部位，儲存後試試隱藏，再恢復顯示。這些操作仍然只在練習草稿中。</p></div>
+      <div class="two-columns">
+        <div class="card">
+          <label for="practice-product-name">產品名稱</label><input id="practice-product-name" maxlength="120">
+          <label for="practice-product-use">適用部位</label><textarea id="practice-product-use" rows="3" maxlength="300"></textarea>
+          <button id="practice-product-save" class="primary" type="button">儲存範例產品</button>
+          <p id="product-save-state" class="save-state" role="status"></p>
+        </div>
+        <div class="card">
+          <span class="eyebrow">產品清單 · 範例</span>
+          <article class="product-preview"><span id="product-visibility" class="badge"></span><h3 id="product-preview-name"></h3><p id="product-preview-use"></p><button id="practice-product-toggle" type="button">隱藏範例產品</button></article>
+          <ul class="checklist"><li id="product-edit-check">修改並儲存一次產品</li><li id="product-hide-check">練習隱藏產品</li><li id="product-restore-check">恢復產品顯示</li></ul>
+          <p class="hint">正式操作中，隱藏或恢復產品後，也要發布才會在官網生效。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="publish-lesson" class="lesson" aria-labelledby="publish-heading" hidden>
+      <div class="lesson-copy"><h2 id="publish-heading" tabindex="-1">③ 看預覽，再模擬發布</h2><p>先確認手機預覽與修改摘要，選擇這次要發布的內容。沒有選到的修改會繼續留在練習草稿。</p></div>
+      <div class="two-columns">
+        <div class="card">
+          <fieldset><legend>範例預覽尺寸</legend><div class="actions"><button id="practice-desktop" type="button" aria-pressed="true">桌機</button><button id="practice-mobile" type="button" aria-pressed="false">手機</button></div></fieldset>
+          <div id="publish-preview-wrap" class="publish-preview"><div class="hero-preview"><span>首頁草稿 · 範例</span><h3 id="publish-preview-title"></h3><p id="publish-preview-product"></p></div></div>
+        </div>
+        <div class="card">
+          <h3>確認這次的修改</h3>
+          <fieldset><legend>這次要模擬發布哪些內容？</legend><label id="publish-home-row" class="check-label"><input id="practice-publish-home" type="checkbox">首頁文字</label><label id="publish-product-row" class="check-label"><input id="practice-publish-product" type="checkbox">範例產品</label><p id="publish-empty" hidden>目前還沒有修改。可以回到前一步練習改字，或略過這一步。</p></fieldset>
+          <h4>本次模擬發布</h4><ul id="practice-publish-summary" class="summary"></ul>
+          <h4>繼續保留在練習草稿</h4><ul id="practice-retained-summary" class="summary"></ul>
+          <button id="practice-publish" class="primary" type="button">確認模擬發布</button>
+          <p class="hint">按下後只會更新這個教學中的範例，不會連線或改動官網。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="practice-complete" class="card complete" aria-labelledby="complete-heading" hidden>
+      <span class="eyebrow">教學結束</span><h2 id="complete-heading" tabindex="-1">可以回到後台，試著修改自己的內容了</h2>
+      <p id="complete-message"></p><ul id="practice-completed-tasks" class="summary"></ul>
+      <div class="explanation"><strong>記住這三件事</strong><p>修改先存草稿，預覽後才發布，看到「網站已更新」再確認官網。</p></div>
+      <div class="actions"><a class="button primary" href="/admin/">回到正式後台</a><button id="practice-again" type="button">再練習一次</button></div>
+    </section>
+    <div id="lesson-navigation" class="lesson-navigation"><button id="practice-back" type="button">上一步</button><button id="practice-restart" class="text-button" type="button">重新開始</button><button id="practice-skip" class="text-button" type="button">略過這一步</button><button id="practice-next" class="primary" type="button">下一步</button></div>
+    <noscript><p class="notice">請啟用 JavaScript 進行互動練習。你也可以直接返回後台，依「修改 → 預覽 → 發布」操作。</p></noscript>
+  </main>
+</body>
+</html>
