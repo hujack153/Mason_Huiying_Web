@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """website-v2 全站產生器（第二部分）"""
 import os, sys, json
+from html import escape
 sys.path.insert(0, os.path.dirname(__file__))
 from layout2 import head, titleblock, masthead, ask_band, foot, plate, fig, hero, T, SITE
 from build_all import (ld, crumb, faq_ld, list_ld, qa_block, write, pfx, dep,
@@ -157,9 +158,18 @@ def build_stone(lang):
 </details>''')
     layers = "".join(lay_rows)
     sw = "".join(
-        f'<button type="button" class="sw"><img loading="lazy" '
-        f'src="{u}{s["img"]}" alt="{s["name"]}">'
-        f'<span class="nm">{s["name"]}</span></button>' for s in D["STONE_SWATCHES"])
+        f'<figure class="sw"><img loading="lazy" '
+        f'src="{u}{s["img"]}" alt="{escape(s["code"])} {escape(s["name"])}">'
+        f'<figcaption class="nm"><b>{escape(s["code"])}</b><span>{escape(s["name"])}</span></figcaption></figure>'
+        for s in D["STONE_SWATCHES"])
+    steps = "".join(
+        f'<details class="stone-step"><summary><span class="num">{i+1:02d}</span><h3>{step["name"]}</h3></summary>'
+        f'<div><p>{step["desc"]}</p><dl>'
+        f'<dt>{LL["tool"]}</dt><dd>{step["tool"]}</dd>'
+        f'<dt>{LL["qty"]}</dt><dd>{step["qty"]}</dd>'
+        f'<dt>{LL["gap"]}</dt><dd>{step["gap"]}</dd></dl></div></details>'
+        for i, step in enumerate(D["STONE_SYSTEM"]))
+    steps_title = f'施工工序（{len(D["STONE_SYSTEM"])} 道）' if lang == "zh" else f'Application sequence ({len(D["STONE_SYSTEM"])} steps)'
     spec = "".join(f'<tr><td>{k}</td><td>{v}</td></tr>' for k, v in C["spec"])
 
     o = [head(lang, C["title"], C["desc"], path, depth=d, kw=C["kw"],
@@ -185,6 +195,13 @@ def build_stone(lang):
   <div class="page">
     <div class="cap"><div class="no">{LL["swatch"]}</div><h2>{LL["swatch"]}</h2><p>{C["sw_p"]}</p></div>
     <div class="swgrid">{sw}</div>
+  </div>
+</section>
+
+<section class="band grey" id="application-sequence">
+  <div class="page">
+    <div class="cap"><h2>{steps_title}</h2><p>{"依序展開可查看施工方式、參考用量與工序間隔。" if lang == "zh" else "Expand each step for application instructions, coverage and drying intervals."}</p></div>
+    <div class="stone-steps">{steps}</div>
   </div>
 </section>''',
          qa_block(FAQ_ST[lang], C["faq_h"]),

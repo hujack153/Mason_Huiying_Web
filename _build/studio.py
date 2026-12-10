@@ -23,11 +23,7 @@ DRAFT = ROOT / ".ai-local" / "studio-draft.json"
 HOST = "127.0.0.1:8765"
 ORIGIN = f"http://{HOST}"
 LANGS = ("zh", "en")
-FILES = {
-    (kind, lang): f"content/{lang}/{kind}.json"
-    for kind in ("home", "waterproofing")
-    for lang in LANGS
-}
+SECTIONS = ("home", "waterproofing", "company", "media", "stone", "epoxy", "articles", "solutions")
 FIELDS = ("name", "tagline", "desc", "use")
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 MAX_REQUEST = 1024 * 1024
@@ -43,10 +39,37 @@ def version(value):
 
 
 def source():
-    data = {"home": {}, "waterproofing": {}}
-    for (kind, lang), path in FILES.items():
-        data[kind][lang] = json.loads((ROOT / path).read_text(encoding="utf-8"))
+    data = {"company": json.loads((ROOT / "content/company.json").read_text(encoding="utf-8"))}
+    media = ROOT / "content/site-media.json"
+    data["media"] = json.loads(media.read_text(encoding="utf-8")) if media.is_file() else {
+        "home": {lang: {"hero": "/assets/img/photo/hero-2.jpg", "alt": ""} for lang in LANGS}}
+    for kind in ("home", "waterproofing", "stone", "epoxy", "articles", "solutions"):
+        data[kind] = {}
+        for lang in LANGS:
+            if kind in ("articles", "solutions"):
+                data[kind][lang] = [
+                    dict(json.loads(file.read_text(encoding="utf-8")), slug=file.stem)
+                    for file in sorted((ROOT / "content" / lang / kind).glob("*.json"))]
+            else:
+                data[kind][lang] = json.loads((ROOT / "content" / lang / (kind + ".json")).read_text(encoding="utf-8"))
     return data
+
+
+def content_files(data):
+    files = {}
+    for kind, value in data.items():
+        if kind == "company":
+            files["content/company.json"] = value
+        elif kind == "media":
+            files["content/site-media.json"] = value
+        else:
+            for lang in LANGS:
+                if kind in ("articles", "solutions"):
+                    for entry in value[lang]:
+                        files[f"content/{lang}/{kind}/{entry['slug']}.json"] = entry
+                else:
+                    files[f"content/{lang}/{kind}.json"] = value[lang]
+    return files
 
 
 def saved_draft():
@@ -86,7 +109,7 @@ def valid_text(value):
     return isinstance(value, str) and len(value) <= 6000 and "\0" not in value
 
 
-def validate(data, *, complete=False):
+def validate_core(data, *, complete=False):
     def check(condition, message):
         if not condition:
             raise ValueError(message)
@@ -129,10 +152,51 @@ def validate(data, *, complete=False):
         check(archived["zh"] == archived["en"], "中英文的上架狀態必須一致。")
 
 
+def validate(data, *, complete=False, sections=None):
+    if not isinstance(data, dict) or not {"home", "waterproofing"}.issubset(data) or not set(data).issubset(SECTIONS):
+        raise ValueError("草稿格式錯誤。")
+    validate_core({key: data[key] for key in ("home", "waterproofing")})
+    chosen = set(sections if sections is not None else data) if complete else set()
+    if not chosen.issubset(data):
+        raise ValueError("請選擇有效的發布內容。")
+    if "home" in chosen:
+        for home in data["home"].values():
+            if not all(value.strip() for value in home.values()):
+                raise ValueError("請填寫首頁主標與引言。")
+    if "waterproofing" in chosen:
+        core = {"home": source()["home"], "waterproofing": data["waterproofing"]}
+        validate_core(core, complete=True)
+    def structured(value, depth=0):
+        if depth > 15:
+            raise ValueError("內容階層過深。")
+        if isinstance(value, str):
+            if not valid_text(value) or any(character in value for character in "<>"):
+                raise ValueError("請使用一般文字填寫內容。")
+        elif isinstance(value, list):
+            if len(value) > 200:
+                raise ValueError("清單項目過多。")
+            for child in value:
+                structured(child, depth + 1)
+        elif isinstance(value, dict):
+            for key, child in value.items():
+                if key in ("__proto__", "constructor", "prototype"):
+                    raise ValueError("欄位名稱不正確。")
+                structured(child, depth + 1)
+        elif value is not None and not isinstance(value, (bool, int, float)):
+            raise ValueError("內容格式不正確。")
+    for kind in set(data) - {"home", "waterproofing"}:
+        structured(data[kind])
+    for kind in ("articles", "solutions"):
+        for entries in data.get(kind, {}).values():
+            ids = [entry.get("slug", "") for entry in entries]
+            if len(ids) != len(set(ids)) or not all(ID.fullmatch(code) for code in ids):
+                raise ValueError("頁面代號不正確或重複。")
+
+
 def preview(data, page, lang):
     count = sum(not item.get("archived", False) for item in data["waterproofing"]["zh"]["series"])
     if page == "home":
-        html = render_home(lang, copy=data["home"][lang])
+        html = render_home(lang, copy=data["home"][lang], media=data.get("media", {}).get("home", {}).get(lang))
     elif page == "waterproofing":
         html = render_waterproofing(lang, series=waterproofing_series(data["waterproofing"][lang]["series"]))
     else:
@@ -141,18 +205,22 @@ def preview(data, page, lang):
     return fill(html, n_wp=count).replace("<head>", f'<head><base href="{base}">', 1)
 
 
-def export(data, original):
-    validate(data, complete=True)
-    for lang in LANGS:
-        for page in ("home", "waterproofing"):
-            preview(data, page, lang)
+def export(data, original, sections=None):
+    sections = set(data if sections is None else sections)
+    validate(data, complete=True, sections=sections)
+    candidate = dict(original, **{key: data[key] for key in sections})
+    before, after = content_files(original), content_files(candidate)
     output = io.BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         changed = False
-        for (kind, lang), path in FILES.items():
-            if data[kind][lang] != original[kind][lang]:
-                archive.writestr(path, json_bytes(data[kind][lang]))
+        for path, value in after.items():
+            if value != before.get(path):
+                archive.writestr(path, json_bytes(value))
                 changed = True
+        removed = sorted(set(before) - set(after))
+        if removed:
+            archive.writestr("studio-deletions.json", json_bytes(removed))
+            changed = True
         if not changed:
             raise ValueError("目前沒有可匯出的內容變更。")
     return output.getvalue()
@@ -193,6 +261,7 @@ class StudioHandler(SimpleHTTPRequestHandler):
                 "draft": draft,
                 "revision": version(draft),
                 "references": references(),
+                "schemas": json.loads((ROOT / "cms-auth/content-schema.json").read_text(encoding="utf-8")),
             })
             return
         if path in ("/", "/index.html", "/studio.js", "/studio.css"):
@@ -233,7 +302,7 @@ class StudioHandler(SimpleHTTPRequestHandler):
     def handle_action(self, path, payload):
         data = payload.get("data")
         if path == "/api/check":
-            validate(data, complete=True)
+            validate(data, complete=True, sections=payload.get("sections"))
             self.json({"valid": True})
             return
         if path == "/api/preview":
@@ -244,7 +313,7 @@ class StudioHandler(SimpleHTTPRequestHandler):
             html = preview(data, payload.get("page"), lang)
             self.reply(html.encode("utf-8"), "text/html; charset=utf-8")
             return
-        if path not in ("/api/save", "/api/discard", "/api/export"):
+        if path not in ("/api/save", "/api/reconcile", "/api/discard", "/api/export"):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         with DRAFT_LOCK:
@@ -261,18 +330,18 @@ class StudioHandler(SimpleHTTPRequestHandler):
             DRAFT.unlink(missing_ok=True)
             self.json({"revision": version(None), "source": original, "baseline": baseline})
             return
-        if draft and draft.get("baseline") != baseline:
+        if path != "/api/reconcile" and draft and draft.get("baseline") != baseline:
             self.json({"error": "這份草稿使用較早的來源。請備份草稿後再重設。"}, HTTPStatus.CONFLICT)
             return
-        if path == "/api/save":
+        if path in ("/api/save", "/api/reconcile"):
             validate(data)
-            draft = {"baseline": baseline, "data": data, "saved_at": datetime.now(timezone.utc).isoformat()}
+            draft = {"baseline": baseline, "baseData": original, "data": data, "saved_at": datetime.now(timezone.utc).isoformat()}
             save_draft(draft)
             self.json({"revision": version(draft), "saved_at": draft["saved_at"]})
         else:
             if not draft or data != draft["data"]:
                 raise ValueError("請先儲存目前的草稿。")
-            self.reply(export(data, original), "application/zip", filename="huiying-content.zip")
+            self.reply(export(data, original, payload.get("sections")), "application/zip", filename="huiying-content.zip")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ OUT = os.path.join(ROOT, "dist")
 # Cloudflare Workers Builds 會帶入 WORKERS_CI_BRANCH；本機建置沒有這個變數，視為正式版
 BRANCH = os.environ.get("WORKERS_CI_BRANCH", "main")
 PREVIEW = BRANCH != "main"
-from content import DATA, HOME_COPY, fill, plain_text  # 內容來自 content/（後台編輯）
+from content import DATA, HOME_COPY, MEDIA, fill, plain_text  # 內容來自 content/（後台編輯）
 
 
 def ld(*objs):
@@ -152,9 +152,13 @@ def build_home(lang):
     write(pfx(lang) + "index.html", render_home(lang))
 
 
-def render_home(lang, *, copy=None):
+def render_home(lang, *, copy=None, media=None):
     t, C, up = T[lang], HOME[lang], pfx(lang)
     copy = HOME_COPY[lang] if copy is None else copy
+    media = MEDIA["home"][lang] if media is None else media
+    photo = media["hero"]
+    if not photo.startswith("/"):
+        photo = ("../" if lang == "en" else "") + photo
     d = dep(lang)
     u = "../" if lang == "en" else ""
     path = "/en/" if lang == "en" else "/"
@@ -206,10 +210,10 @@ def render_home(lang, *, copy=None):
               f'<div class="dots">{dots}</div></div>')
 
     o = [head(lang, C["title"], C["desc"], path, ld=ld(org, site), depth=d, kw=C["kw"],
-              preload=f'{u}assets/img/photo/hero-2.jpg'),
+              preload=photo),
          titleblock(lang, "index.html"),
          masthead(lang, "index.html", depth=d),
-         hero(lang, photo=f'{u}assets/img/photo/hero-2.jpg',
+         hero(lang, photo=photo, photo_alt=media["alt"],
               h1="<br>".join(map(plain_text, copy["h1"].splitlines())),
               lead=plain_text(copy["lead"]), figure=slider, editable=True,
               acts=[(C["lines"][0][1], u + C["lines"][0][3], "rev"),

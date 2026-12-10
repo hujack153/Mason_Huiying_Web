@@ -17,7 +17,7 @@ def _load(rel):
 def inline(x):
     """**粗體** → <b>粗體</b>；遞迴處理 list / dict"""
     if isinstance(x, str):
-        return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", x.strip())
+        return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", plain_text(x.strip()))
     if isinstance(x, list):
         return [inline(i) for i in x]
     if isinstance(x, dict):
@@ -40,13 +40,13 @@ def waterproofing_series(items):
         if item.get("archived", False):
             continue
         fields = {
-            key: inline(plain_text(item[key]))
+            key: inline(item[key])
             for key in ("name", "tagline", "desc", "use")
             if key in item
         }
-        fields["feat"] = [inline(plain_text(value)) for value in item["feat"]]
+        fields["feat"] = [inline(value) for value in item["feat"]]
         fields["spec"] = [
-            (inline(plain_text(key)), inline(plain_text(value)))
+            (inline(key), inline(value))
             for key, value in _spec(item.get("spec"))
         ]
         series.append(dict(fields, id=plain_text(item["id"])))
@@ -86,7 +86,24 @@ def _published(d):
     return not d.get("draft")
 
 
+def system_count_text(value, count, lang):
+    """Keep the system count in editorial headings consistent with the product list."""
+    if lang == "zh":
+        numbers = "零一二三四五六七八九十"
+        word = numbers[count] if count <= 10 else str(count)
+        return re.sub(r"(?:[零一二三四五六七八九十百]+|\d+)(?=套)", word, value)
+    words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+             "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"]
+    word = words[count] if count < len(words) else str(count)
+    pattern = r"\b(?:" + "|".join(words) + r"|\d+)(?=(?: epoxy flooring)? systems\b)"
+    return re.sub(pattern, lambda match: word.capitalize() if match[0][0].isupper() else word, value, flags=re.I)
+
+
 COMPANY = _load("company.json")
+media_path = os.path.join(C, "site-media.json")
+MEDIA = json.load(open(media_path, encoding="utf-8")) if os.path.isfile(media_path) else {
+    "home": {lang: {"hero": "/assets/img/photo/hero-2.jpg", "alt": ""} for lang in ("zh", "en")}
+}
 
 DATA, EPOXY, ARTICLES, SOLUTIONS, HOME_COPY = {}, {}, {}, {}, {}
 for lang in ("zh", "en"):
@@ -99,7 +116,11 @@ for lang in ("zh", "en"):
         "STONE_SWATCHES": [dict(s, img=_src(s["img"])) for s in st["swatches"]],
         "STONE_SYSTEM": inline(st.get("steps", [])),
     }
-    e = inline(_load(f"{lang}/epoxy.json"))
+    raw_epoxy = _load(f"{lang}/epoxy.json")
+    count = len([item for item in raw_epoxy["series"] if item["id"] not in ("primer", "body")])
+    for field in ("title", "desc", "lead", "series_h2", "series_p"):
+        raw_epoxy[field] = system_count_text(raw_epoxy[field], count, lang)
+    e = inline(raw_epoxy)
     e["series"] = [dict(s, spec=_spec(s.get("spec"))) for s in e["series"]]
     e["faq"] = [(f["q"], f["a"]) for f in e["faq"]]
     EPOXY[lang] = e

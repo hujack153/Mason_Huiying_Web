@@ -15,7 +15,7 @@
       <h1>網站編輯工作台</h1>
     </div>
     <div class="actions">
-      <a id="advanced-link" href="/admin/classic.html" hidden>其他內容管理</a>
+      <a id="advanced-link" href="/admin/classic.html" title="維護人員使用的原有管理介面" hidden>進階管理</a>
       <form id="logout" action="/admin/logout" method="post" hidden><button type="submit">登出</button></form>
       <button id="undo" type="button" disabled>復原上一步</button>
       <button id="save" type="button" disabled>立即儲存</button>
@@ -32,17 +32,25 @@
       <span class="draft-note">目前編輯的是草稿</span>
     </div>
     <div id="recovery" class="notice" hidden>
-      <p>這份內容已有新版本。請先下載備份，再重新載入確認，或捨棄舊草稿。</p>
+      <p>這份內容已有新版本。可以逐項確認要保留的修改，合併後繼續編輯。</p>
       <div class="actions">
+        <button id="resolve" type="button" class="primary">合併我的修改</button>
         <button id="backup" type="button">下載草稿備份</button>
+        <label class="file-button">匯入草稿備份<input id="import-backup" type="file" accept=".json,application/json"></label>
         <button id="reload" type="button">重新載入</button>
       </div>
     </div>
     <div id="login-reminder" class="notice" hidden><p>登入已逾時。<a href="/admin/login" target="_blank" rel="noopener">在新視窗重新登入</a>，回到這裡按「立即儲存」即可繼續。</p></div>
     <div id="deployment-status" class="notice" role="status" hidden></div>
+    <div id="editing-surface">
     <nav aria-label="工作區" class="tabs">
       <button id="page-tab" type="button" aria-pressed="true" aria-controls="page-workspace">修改首頁文字</button>
       <button id="catalog-tab" type="button" aria-pressed="false" aria-controls="catalog-workspace">管理防水產品</button>
+      <button id="company-tab" type="button" aria-pressed="false" aria-controls="company-workspace">公司與聯絡資訊</button>
+      <button id="media-tab" type="button" aria-pressed="false" aria-controls="media-workspace">網站圖片</button>
+      <button id="content-tab" type="button" aria-pressed="false" aria-controls="content-workspace">其他產品與文章</button>
+      <button id="inquiries-tab" type="button" aria-pressed="false" aria-controls="inquiries-workspace">客戶詢價</button>
+      <button id="history-tab" type="button" aria-pressed="false" aria-controls="history-workspace">發布紀錄與還原</button>
     </nav>
     <section id="page-workspace" aria-labelledby="page-heading">
       <div class="bar">
@@ -68,6 +76,33 @@
           <button id="locate-field" type="button">在預覽中找到這段文字</button>
         </aside>
       </div>
+    </section>
+    <section id="company-workspace" aria-labelledby="company-heading" hidden>
+      <div class="bar"><div><h2 id="company-heading">公司與聯絡資訊</h2><p>電話、信箱與地址會一起帶入網站各頁。</p></div></div>
+      <div id="company-fields" class="form-grid"></div>
+    </section>
+    <section id="media-workspace" aria-labelledby="media-heading" hidden>
+      <div class="bar"><div><h2 id="media-heading">網站圖片</h2><p>更換首頁主圖，並填寫照片說明。圖片會先加入草稿，確認後再發布。</p></div></div>
+      <label>語言<select id="media-language"><option value="zh">中文</option><option value="en">English</option></select></label>
+      <div id="media-fields" class="form-grid"></div>
+    </section>
+    <section id="content-workspace" aria-labelledby="content-heading" hidden>
+      <div class="bar"><div><h2 id="content-heading">其他產品與文章</h2><p>選擇內容後，展開要修改的段落。內容會自動儲存草稿。</p></div></div>
+      <div class="catalog-tools">
+        <label>內容分類<select id="content-section"><option value="stone">仿石塗料與色卡</option><option value="epoxy">環氧地坪</option><option value="articles">技術文章</option><option value="solutions">施作部位</option></select></label>
+        <label>語言<select id="content-language"><option value="zh">中文</option><option value="en">English</option></select></label>
+        <label id="content-entry-label">選擇頁面<select id="content-entry"></select></label>
+        <button id="add-content" type="button" hidden>新增文章</button>
+      </div>
+      <div id="content-fields" class="structured-form"></div>
+    </section>
+    <section id="inquiries-workspace" aria-labelledby="inquiries-heading" hidden>
+      <div class="bar"><div><h2 id="inquiries-heading">客戶詢價</h2><p>網站送出的詢價會集中顯示在這裡，可直接查看聯絡方式與需求。</p></div><button id="refresh-inquiries" type="button">重新整理詢價</button></div>
+      <div id="inquiry-list" role="status"></div>
+    </section>
+    <section id="history-workspace" aria-labelledby="history-heading" hidden>
+      <div class="bar"><div><h2 id="history-heading">發布紀錄與還原</h2><p>選擇舊版本會先載入成草稿。預覽確認並發布後，網站才會更新。</p></div><button id="refresh-history" type="button">重新整理紀錄</button></div>
+      <div id="history-list" role="status"></div>
     </section>
     <section id="catalog-workspace" aria-labelledby="catalog-heading" hidden>
       <div class="bar">
@@ -98,9 +133,14 @@
         <div class="frame-wrap"><iframe id="catalog-preview" title="防水材料頁預覽" sandbox="allow-same-origin"></iframe></div>
       </section>
     </section>
+    </div>
   </main>
   <footer class="workspace-footer">
     <p id="footer-description">草稿儲存在這台電腦。檢查完成後，可下載送審檔交給網站維護人員。</p>
+    <details><summary>備份與復原草稿</summary><div class="actions">
+      <button id="backup-manual" type="button">下載草稿備份</button>
+      <label class="file-button">匯入草稿備份<input id="import-manual" type="file" accept=".json,application/json"></label>
+    </div></details>
     <button id="reset" type="button" disabled>捨棄全部草稿修改</button>
   </footer>
   <dialog id="product-dialog" aria-labelledby="product-heading">
@@ -123,8 +163,16 @@
     <p id="review-description">請確認修改內容與預覽，再下載送審檔交給維護人員發布。</p>
     <ul id="change-summary" class="summary-list"></ul>
     <h3>內容檢查</h3>
+    <fieldset id="publish-sections"><legend>這次要發布哪些內容？</legend></fieldset>
     <div id="review-issues" role="status"></div>
     <div class="dialog-footer"><button id="export" class="primary" type="button" disabled>下載送審檔</button></div>
+  </dialog>
+  <dialog id="merge-dialog" aria-labelledby="merge-heading">
+    <div class="bar"><h2 id="merge-heading">確認要保留的修改</h2><button id="close-merge" type="button">稍後處理</button></div>
+    <p>只有同一處內容被雙方修改時才需要選擇。其他修改會自動合併保留。</p>
+    <div id="merge-fields"></div>
+    <p id="merge-error" role="alert"></p>
+    <div class="dialog-footer"><button id="save-merge" type="button" class="primary">儲存合併結果</button></div>
   </dialog>
 </body>
 </html>

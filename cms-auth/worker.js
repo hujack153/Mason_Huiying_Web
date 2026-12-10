@@ -13,6 +13,7 @@
  */
 
 import { handleStudio } from "./studio.js";
+import { receiveInquiry } from "./inquiries.js";
 
 const MAX_TRIES = 5;          // 同一個 IP 連續輸錯幾次後暫時鎖住
 const LOCK_SECONDS = 15 * 60; // 鎖住多久
@@ -25,6 +26,7 @@ export default {
       for (let i = 0; i < 3 && path.includes("%"); i++) path = decodeURIComponent(path);
     } catch { return new Response("Invalid URL", {status: 400}); }
     url.pathname = path.replace(/\/{2,}/g, "/");
+    if (url.pathname === "/api/inquiries") return receiveInquiry(new Request(url, request), env);
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
       return handleStudio(new Request(url, request), env, {html, loginPage, isLocked, safeEqual, recordFail, clearFails});
     }

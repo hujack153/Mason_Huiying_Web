@@ -6,7 +6,16 @@
   b.addEventListener('click', function () {
     var o = n.classList.toggle('open');
     b.textContent = o ? close : open;
+    b.setAttribute('aria-label', o ? close : open);
     b.setAttribute('aria-expanded', o ? 'true' : 'false');
+  });
+  n.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    n.classList.remove('open');
+    b.textContent = open;
+    b.setAttribute('aria-label', open);
+    b.setAttribute('aria-expanded', 'false');
+    b.focus();
   });
 })();
 
@@ -42,6 +51,22 @@
       dots = s.querySelectorAll('.dots button'),
       n = sls.length, i = 0, t = null;
   var auto = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var paused = !auto, hovered = false;
+  var english = document.documentElement.lang.indexOf('en') === 0;
+  var pause = document.createElement('button');
+  pause.type = 'button';
+  pause.className = 'carousel-pause';
+  function pauseLabel() {
+    pause.textContent = paused ? (english ? 'Play slideshow' : '播放輪播') : (english ? 'Pause slideshow' : '暫停輪播');
+    pause.setAttribute('aria-pressed', paused ? 'true' : 'false');
+  }
+  pause.addEventListener('click', function () {
+    paused = !paused;
+    if (paused) stop(); else start();
+    pauseLabel();
+  });
+  pauseLabel();
+  s.appendChild(pause);
 
   function paint() {
     for (var k = 0; k < dots.length; k++) {
@@ -50,33 +75,88 @@
   }
   function go(k) {
     i = (k + n) % n;
-    trk.scrollTo({ left: sls[i].offsetLeft - trk.offsetLeft, behavior: 'smooth' });
+    trk.scrollTo({ left: sls[i].offsetLeft - trk.offsetLeft, behavior: auto ? 'smooth' : 'auto' });
     paint();
   }
-  function start() { if (auto && !t) t = setInterval(function () { go(i + 1); }, 6000); }
+  function start() {
+    if (!paused && !hovered && !s.contains(document.activeElement) && !t) {
+      t = setInterval(function () { go(i + 1); }, 6000);
+    }
+  }
   function stop() { if (t) { clearInterval(t); t = null; } }
 
   for (var k = 0; k < dots.length; k++) {
     (function (k) {
-      dots[k].addEventListener('click', function () { stop(); go(k); });
+      dots[k].addEventListener('click', function () { paused = true; stop(); pauseLabel(); go(k); });
     })(k);
   }
   trk.addEventListener('scroll', function () {
     var k = Math.round(trk.scrollLeft / trk.clientWidth);
     if (k !== i && k >= 0 && k < n) { i = k; paint(); }
   }, { passive: true });
-  s.addEventListener('mouseenter', stop);
-  s.addEventListener('mouseleave', start);
-  trk.addEventListener('touchstart', stop, { passive: true });
+  s.addEventListener('mouseenter', function () { hovered = true; stop(); });
+  s.addEventListener('mouseleave', function () { hovered = false; start(); });
+  s.addEventListener('focusin', stop);
+  s.addEventListener('focusout', function (event) {
+    if (!s.contains(event.relatedTarget)) setTimeout(start, 0);
+  });
+  trk.addEventListener('touchstart', function () { paused = true; stop(); pauseLabel(); }, { passive: true });
   paint(); start();
 })();
 
-/* 色卡：點擊顯示色名（桌機 hover 即可，觸控裝置用點擊） */
+/* 手機先顯示產品內容，技術圖可展開及放大閱讀。 */
 (function () {
-  var sws = document.querySelectorAll('.swgrid .sw');
-  for (var k = 0; k < sws.length; k++) {
-    sws[k].addEventListener('click', function () { this.classList.toggle('on'); });
+  if (window.matchMedia) {
+    var narrow = matchMedia('(max-width: 760px)');
+    var responsiveFigures = function () {
+      document.querySelectorAll('.hero-detail').forEach(function (detail) { detail.open = !narrow.matches; });
+    };
+    responsiveFigures();
+    if (narrow.addEventListener) narrow.addEventListener('change', responsiveFigures);
+    else narrow.addListener(responsiveFigures);
   }
+  var dialog = document.createElement('dialog');
+  if (!dialog.showModal) return;
+  dialog.className = 'diagram-dialog';
+  dialog.setAttribute('aria-label', document.documentElement.lang.indexOf('en') === 0 ? 'Build-up diagram' : '技術剖面圖');
+  var english = document.documentElement.lang.indexOf('en') === 0;
+  document.querySelectorAll('figure.section-fig').forEach(function (figure, index) {
+    var original = figure.querySelector('svg');
+    if (!original) return;
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'diagram-zoom';
+    button.textContent = english ? 'Enlarge diagram' : '放大剖面圖';
+    button.addEventListener('click', function () {
+      var close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'diagram-close';
+      close.textContent = english ? 'Close' : '關閉';
+      close.addEventListener('click', function () { dialog.close(); });
+      var title = document.createElement('h2');
+      title.textContent = figure.querySelector('figcaption').textContent;
+      var scroll = document.createElement('div');
+      scroll.className = figure.classList.contains('rev') ? 'diagram-scroll rev' : 'diagram-scroll';
+      scroll.tabIndex = 0;
+      scroll.setAttribute('aria-label', english ? 'Scroll horizontally to read the full diagram' : '可左右捲動閱讀完整剖面圖');
+      var enlarged = original.cloneNode(true);
+      var ids = Array.from(enlarged.querySelectorAll('[id]')).map(function (node) { return node.id; })
+        .sort(function (a, b) { return b.length - a.length; });
+      enlarged.querySelectorAll('*').forEach(function (node) {
+        Array.from(node.attributes).forEach(function (attribute) {
+          var value = attribute.value;
+          ids.forEach(function (id) { value = value.split('#' + id).join('#diagram-' + index + '-' + id); });
+          if (value !== attribute.value) node.setAttribute(attribute.name, value);
+        });
+        if (node.id) node.id = 'diagram-' + index + '-' + node.id;
+      });
+      scroll.append(enlarged);
+      dialog.replaceChildren(close, title, scroll);
+      if (!dialog.isConnected) document.body.append(dialog);
+      dialog.showModal();
+    });
+    figure.append(button);
+  });
 })();
 
 /* 跳轉選單連到收合列時自動展開 */

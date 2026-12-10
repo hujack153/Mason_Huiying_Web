@@ -46,7 +46,7 @@ main { max-width: 1452px; margin: auto; padding: 1rem; }
 .status { min-height: 1.5rem; color: var(--green); }
 .draft-note { color: #5d665e; font-size: .9rem; }
 .status.error, #product-error { color: #a22720; }
-.tabs { display: flex; gap: .5rem; margin-bottom: 1rem; }
+.tabs { display: flex; gap: .5rem; margin-bottom: 1rem; flex-wrap: wrap; }
 .tabs button { padding: .7rem 1rem; font-weight: 650; }
 .bar { margin-bottom: .85rem; }
 .editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 290px); gap: .85rem; }
@@ -94,6 +94,29 @@ dialog::backdrop { background: #15261f88; }
 .issue-row { padding: .75rem 0; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; }
 .issue-row p { color: #8e3930; }
 #review-issues { margin-top: .5rem; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 1rem; }
+.field { display: grid; gap: .35rem; font-weight: 600; min-width: 0; }
+.field input, .field textarea { width: 100%; }
+.structured-form, .form-grid { background: white; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; }
+.structured-form fieldset { min-width: 0; border: 1px solid var(--border); border-radius: .4rem; margin: .6rem 0; padding: .8rem; }
+.structured-form .field { margin: .7rem 0; }
+.content-item { margin: .6rem 0; padding: .6rem; border: 1px solid var(--border); border-radius: .4rem; }
+summary { cursor: pointer; font-weight: 600; }
+.image-editor { display: grid; align-content: start; gap: .6rem; }
+.image-editor img { width: 100%; max-height: 240px; object-fit: contain; border: 1px solid var(--border); background: #f2f4ef; }
+.file-button { display: inline-flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-height: 44px; padding: .5rem .7rem; background: white; border: 1px solid var(--border); border-radius: .4rem; cursor: pointer; }
+.file-button input { max-width: 100%; font-size: .85rem; }
+.checkbox-label, #publish-sections label { display: flex; align-items: center; gap: .55rem; padding: .4rem 0; }
+.checkbox-label input, #publish-sections input { width: 20px; height: 20px; }
+#publish-sections { border: 1px solid var(--border); margin: 1rem 0; padding: .6rem .8rem; }
+.record-card { background: white; padding: 1rem; border: 1px solid var(--border); border-radius: .5rem; margin-bottom: .8rem; display: grid; gap: .6rem; }
+.record-card button { justify-self: start; }
+.preserve-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+#merge-fields fieldset { border: 1px solid var(--border); padding: .8rem; margin-top: .8rem; }
+#merge-fields p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; margin: .5rem 0; }
+#merge-fields label { display: grid; gap: .4rem; }
+#merge-error { color: #a22720; margin-top: .6rem; }
+#editing-surface[inert] { opacity: .65; }
 @media (max-width: 730px) {
   .editor-layout { grid-template-columns: 1fr; }
   .editor-panel { order: -1; }
@@ -101,4 +124,8 @@ dialog::backdrop { background: #15261f88; }
   .mast .primary { flex: 1; }
   .steps { gap: 1.5rem; }
   td .actions { min-width: 180px; }
+  .welcome .steps { display: none; }
+  .welcome { padding: .8rem; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .tabs button { padding: .55rem .65rem; font-size: .9rem; }
 }

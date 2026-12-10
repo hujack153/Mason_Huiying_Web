@@ -2,7 +2,7 @@
 """website-v2 全站產生器（第三部分：專欄、關於、詢價、404、執行）"""
 import os, re, sys, json
 sys.path.insert(0, os.path.dirname(__file__))
-from layout2 import head, titleblock, masthead, ask_band, foot, plate, fig, T, SITE
+from layout2 import head, titleblock, masthead, ask_band, foot, plate, fig, phone_links, T, SITE
 from build_all import ld, crumb, faq_ld, qa_block, write, pfx, dep, DATA, build_home, build_waterproofing
 from build_all2 import build_epoxy, build_stone, build_solution, SOL, ART, L
 import figures as F
@@ -251,8 +251,8 @@ CONTACT = {
    opts=["防水材料", "外牆仿石塗料", "環氧樹脂地坪", "樣板施作", "其他"],
    info_h="公司資訊", staff_h="業務窗口",
    info=[("公司", "暉盈國際事業有限公司"), ("統一編號", "%%TAX%%"),
-         ("電話", "%%TEL1%%　%%TEL2%%"), ("傳真", "%%FAX%%"),
-         ("電子信箱", "%%EMAIL%%"),
+         ("電話", phone_links("zh")), ("傳真", "%%FAX%%"),
+         ("電子信箱", '<a href="mailto:%%EMAIL%%">%%EMAIL%%</a>'),
          ("地址", "%%ADDR_ZH_FULL%%"),
          ("洽詢時間", "週一至週五 08:30–17:30")],
    staff=[("陳偉源", "0931-133-448"), ("王苡菖", "0915-007-915")]),
@@ -270,8 +270,8 @@ CONTACT = {
    opts=["Waterproofing materials", "Stone-effect wall coating", "Epoxy flooring", "Sample panel", "Other"],
    info_h="Company details", staff_h="Sales contacts",
    info=[("Company", "Huiying Int'l Business Co."), ("Tax ID", "%%TAX%%"),
-         ("Telephone", "%%TEL1_INTL%%　%%TEL2_INTL%%"), ("Fax", "%%FAX_INTL%%"),
-         ("Email", "%%EMAIL%%"),
+         ("Telephone", phone_links("en")), ("Fax", "%%FAX_INTL%%"),
+         ("Email", '<a href="mailto:%%EMAIL%%">%%EMAIL%%</a>'),
          ("Address", "%%ADDR_EN_FULL%%"),
          ("Hours", "Monday to Friday, 08:30–17:30 (GMT+8)")],
    staff=[("Chen Wei-yuan", "+886-931-133-448"), ("Wang Yi-chang", "+886-915-007-915")]),
@@ -286,11 +286,13 @@ def build_contact(lang):
     for no, label, name, kind, ph, req in C["fields"]:
         r = " required" if req else ""
         if kind == "select":
-            ctl = f'<select name="{name}">' + "".join(f"<option>{o}</option>" for o in C["opts"]) + "</select>"
+            ctl = f'<select id="{name}" name="{name}">' + "".join(f"<option>{o}</option>" for o in C["opts"]) + "</select>"
         elif kind == "textarea":
-            ctl = f'<textarea name="{name}" placeholder="{ph}"></textarea>'
+            ctl = f'<textarea id="{name}" name="{name}" placeholder="{ph}" maxlength="6000"></textarea>'
         else:
-            ctl = f'<input name="{name}" type="{kind}" placeholder="{ph}"{r}>'
+            limit = 254 if name == "email" else 200
+            autocomplete = {"company": "organization", "person": "name", "phone": "tel", "email": "email"}[name]
+            ctl = f'<input id="{name}" name="{name}" type="{kind}" placeholder="{ph}" maxlength="{limit}" autocomplete="{autocomplete}"{r}>'
         cls = "fld full" if kind == "textarea" else "fld"
         flds.append(f'<div class="{cls}"><label for="{name}"><i>{no}</i>{label}</label>{ctl}</div>')
     info = "".join(f'<tr><td style="width:120px">{k}</td><td>{v}</td></tr>' for k, v in C["info"])
@@ -313,16 +315,26 @@ def build_contact(lang):
 
 <section class="band">
   <div class="page contact-2col">
-    <form class="form-sheet" id="enq">
+    <form class="form-sheet" id="enq" method="post" action="/api/inquiries" data-lang="{lang}" data-recipient="%%EMAIL%%">
       <div class="form-hd"><b>{LL["form"]}</b><span>{LL["formno"]}</span></div>
       <div class="fields">{"".join(flds)}</div>
+      <div class="enquiry-trap" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" maxlength="200"></div>
       <div class="form-ft">
-        <small>{LL["note"]}</small>
+        <noscript><p>{"請啟用 JavaScript 使用詢價表單，或透過本頁的電子信箱、電話與我們聯絡。" if lang == "zh" else "Please enable JavaScript to use this form, or contact us by email or telephone on this page."}</p></noscript>
+        <small>{"填寫後按「送出詢價」，我們會收到內容並於洽詢時間聯絡您。" if lang == "zh" else "Submit your enquiry and our team will contact you during business hours."}</small>
         <div class="send-acts">
-          <button class="btn" type="submit">{LL["send"]}</button>
+          <button class="btn" type="submit" id="enqSubmit">{"送出詢價" if lang == "zh" else "Submit enquiry"}</button>
+        </div>
+        <p id="enqStatus" class="enquiry-status" role="status" aria-live="polite"></p>
+        <details class="email-options"><summary>{"其他聯絡方式" if lang == "zh" else "Other ways to contact us"}</summary>
+        <small>{"開啟郵件視窗後，請確認內容並按寄送。" if lang == "zh" else "After opening your email app, review the content and send the message."}</small>
+        <div class="send-acts">
+          <button class="btn line" type="button" id="enqGmail">{LL["send"]}</button>
           <button class="btn line" type="button" id="enqMail">{LL["send_alt"]}</button>
         </div>
         <button class="linkbtn" type="button" id="enqCopy" data-done="{LL["copied"]}">{LL["copy"]}</button>
+        <p id="enqCopyStatus" class="enquiry-status" role="status"></p>
+        </details>
       </div>
     </form>
     <div>
@@ -331,63 +343,7 @@ def build_contact(lang):
     </div>
   </div>
 </section>''',
-         foot(lang, depth=d).replace('<script src=', f'''<script>
-(function () {{
-  var TO = '%%EMAIL%%';
-  var f = document.getElementById('enq');
-
-  function pack() {{
-    return {{
-      subject: '[{LL["form"]}] ' + f.topic.value + ' - ' + f.company.value,
-      body: [
-        '{C["fields"][0][1]}: ' + f.company.value,
-        '{C["fields"][1][1]}: ' + f.person.value,
-        '{C["fields"][2][1]}: ' + f.phone.value,
-        '{C["fields"][3][1]}: ' + f.email.value,
-        '{C["fields"][4][1]}: ' + f.topic.value, '',
-        '{C["fields"][5][1]}:', f.detail.value
-      ].join('\\n')
-    }};
-  }}
-
-  // Gmail 網頁版撰寫視窗（新分頁開啟，不影響原本填的內容）
-  f.addEventListener('submit', function (e) {{
-    e.preventDefault();
-    if (!f.reportValidity()) return;
-    var m = pack();
-    window.open('https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=' + encodeURIComponent(TO)
-      + '&su=' + encodeURIComponent(m.subject)
-      + '&body=' + encodeURIComponent(m.body), '_blank', 'noopener');
-  }});
-
-  // 電腦內建的郵件軟體（Outlook、Mail 等）
-  document.getElementById('enqMail').addEventListener('click', function () {{
-    if (!f.reportValidity()) return;
-    var m = pack();
-    window.location.href = 'mailto:' + TO + '?subject=' + encodeURIComponent(m.subject)
-      + '&body=' + encodeURIComponent(m.body);
-  }});
-
-  // 複製全文，貼到 LINE、公司信箱或任何地方
-  document.getElementById('enqCopy').addEventListener('click', function () {{
-    var b = this, m = pack(), txt = m.subject + '\\n\\n' + m.body + '\\n\\n{{TO_LABEL}}: ' + TO;
-    var done = function () {{
-      var old = b.textContent;
-      b.textContent = b.dataset.done;
-      setTimeout(function () {{ b.textContent = old; }}, 1800);
-    }};
-    if (navigator.clipboard && navigator.clipboard.writeText) {{
-      navigator.clipboard.writeText(txt).then(done, done);
-    }} else {{
-      var t = document.createElement('textarea');
-      t.value = txt; document.body.appendChild(t); t.select();
-      try {{ document.execCommand('copy'); }} catch (err) {{}}
-      document.body.removeChild(t); done();
-    }}
-  }});
-}})();
-</script>
-<script src=''').replace("{TO_LABEL}", "收件信箱" if lang == "zh" else "Send to")]
+         foot(lang, depth=d).replace("</body>", f'<script src="{"../" if lang == "en" else ""}assets/js/contact.js"></script>\n</body>')]
     write(up + "contact.html", "\n".join(o))
 
 

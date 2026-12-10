@@ -22,6 +22,29 @@ const languageNames = {zh: "中文", en: "英文"};
 const online = /^\/admin(?:\/|$)/.test(location.pathname);
 const apiRoot = online ? "/admin/api/" : "/api/";
 let deploymentTimer;
+let mergeBase;
+let mergeSession;
+let selectedSections = [];
+let currentWorkspace = "page";
+const workspaces = ["page", "catalog", "company", "media", "content", "inquiries", "history"];
+const sectionLabels = {home: "首頁文字", waterproofing: "防水產品", company: "公司與聯絡資訊", media: "網站圖片", stone: "仿石塗料與色卡", epoxy: "環氧地坪", articles: "技術文章", solutions: "施作部位"};
+const fieldLabels = {
+  name_zh: "公司中文名稱", name_en: "公司英文名稱", tax_id: "統一編號", tel1: "主要電話", tel2: "其他電話",
+  fax: "傳真", email: "聯絡信箱", postcode: "郵遞區號", address_zh: "中文地址", address_en: "英文地址",
+  ld_street: "搜尋結果的街道地址", ld_district: "行政區", ld_city: "縣市", name: "名稱", title: "頁面標題",
+  desc: "內容說明", kw: "搜尋關鍵字", h1: "頁面大標題", lead: "開頭介紹", intro: "導言",
+  hero: "主圖", photo: "照片", img: "圖片", alt: "圖片說明", photocap: "照片說明", nav: "選單名稱",
+  sections: "內容段落", h: "段落標題", p: "段落文字", list: "條列內容", table: "表格", head: "表格欄位",
+  rows: "資料列", cells: "儲存格", link: "段落連結", text: "顯示文字", href: "連結網址",
+  products: "塗層產品", swatches: "色卡", code: "色號", qty: "建議用量", pack: "包裝", feat: "產品特點",
+  steps: "施工步驟", series: "系統", tag: "簡短介紹", tagline: "簡短介紹", use: "適用部位",
+  spec: "規格", k: "規格項目", v: "規格數值", faq: "常見問題", q: "問題", a: "回答",
+  series_kick: "系統區塊小標", series_h2: "系統區塊標題", series_p: "系統區塊說明",
+  faq_h2: "常見問題標題", cta: "詢價說明", cta_h: "詢價區塊標題", cta_p: "詢價區塊說明",
+  cta_b: "詢價按鈕文字", date: "發布日期", draft: "保留為草稿", archived: "從網站隱藏",
+  tool: "施工工具", wait: "等待時間", dry: "乾燥時間", material: "材料", coat: "塗佈方式",
+};
+function editable() { return !!data && !busy; }
 
 function status(message, error = false) {
   byId("status").textContent = message;
@@ -36,6 +59,10 @@ function controls() {
   byId("undo").disabled = saving || !history.length || saveBlocked || stale();
   byId("review").disabled = saving || !state || !data || !changes().length || saveBlocked || stale();
   byId("export").disabled = saving || !state?.draft || dirty || !reviewReady || saveBlocked || stale();
+  byId("editing-surface").inert = busy;
+  byId("merge-fields").inert = busy;
+  byId("reset").disabled = saving || !state || (!dirty && !state.draft);
+  byId("resolve").disabled = saving || !state || state.draft?.unreadable;
 }
 
 function stale() {
@@ -45,7 +72,8 @@ function stale() {
 function markChanged() {
   reviewReady = false;
   dirty = JSON.stringify(data) !== JSON.stringify(state.draft?.data || state.source);
-  status(dirty ? "修改中，將自動儲存…" : "所有修改已儲存。");
+  status(saveBlocked || stale() ? "修改暫存於畫面中。請先合併版本，完成後才能繼續儲存。" :
+    dirty ? "修改中，將自動儲存…" : "所有修改已儲存。", saveBlocked || stale());
   clearTimeout(saveTimer);
   if (dirty && !saveBlocked && !stale()) {
     saveTimer = setTimeout(() => saveDraft().catch(saveError), online ? 1600 : 800);
@@ -81,7 +109,8 @@ function saveDraft() {
       });
       const saved = await response.json();
       state.revision = saved.revision;
-      state.draft = {baseline: state.baseline, data: snapshot, saved_at: saved.saved_at};
+      state.draft = {baseline: state.baseline, data: snapshot, baseData: state.draft?.baseData || state.source, saved_at: saved.saved_at};
+      mergeBase = structuredClone(snapshot);
       dirty = JSON.stringify(data) !== JSON.stringify(snapshot);
       if (!dirty) status("草稿已自動儲存 · " + new Date(saved.saved_at).toLocaleTimeString("zh-TW", {
         hour: "2-digit", minute: "2-digit",
@@ -206,7 +235,7 @@ byId("home-field").addEventListener("change", event => data && selectField(event
 byId("page-language").addEventListener("change", () => data && refreshHome());
 byId("viewport").addEventListener("change", event => homeFrame.classList.toggle("mobile", event.target.value === "mobile"));
 byId("home-text").addEventListener("input", event => {
-  if (!data) return;
+  if (!editable()) return;
   const lang = byId("page-language").value;
   const key = byId("home-field").value;
   const now = Date.now();
@@ -258,6 +287,7 @@ function sortProducts(order) {
 }
 
 function move(code, offset) {
+  if (!editable()) return;
   const order = codes();
   const index = order.indexOf(code);
   const next = index + offset;
@@ -269,6 +299,7 @@ function move(code, offset) {
 }
 
 function archiveProduct(code, archived) {
+  if (!editable()) return;
   const refs = Object.hasOwn(state.references, code) ? state.references[code] : [];
   if (archived && refs.length && !confirm("有 " + refs.length + " 處內容連到這個系列，隱藏後需要請維護人員調整連結。確定從預覽隱藏？")) {
     return;
@@ -346,6 +377,7 @@ function renderProducts() {
 }
 
 function editProduct(code, lang = "zh") {
+  if (!editable()) return;
   const archived = languages.some(lang => entry(code, lang)?.archived);
   product = {code, translations: {}};
   for (const lang of languages) {
@@ -440,6 +472,7 @@ byId("close-product").addEventListener("click", cancelProduct);
 productDialog.addEventListener("cancel", cancelProduct);
 byId("product-form").addEventListener("submit", async event => {
   event.preventDefault();
+  if (!editable()) return;
   if (!languages.some(lang => product.translations[lang].name.trim())) {
     byId("product-error").textContent = "請先填寫中文或英文的產品名稱，再儲存草稿。";
     byId("product-fields").querySelector("input").focus();
@@ -488,20 +521,30 @@ byId("preview-catalog").addEventListener("click", () => {
 byId("catalog-language").addEventListener("change", refreshCatalog);
 
 function workspace(page) {
-  for (const tab of ["page", "catalog"]) {
+  if (busy) return;
+  currentWorkspace = page;
+  for (const tab of workspaces) {
     byId(tab + "-tab").setAttribute("aria-pressed", tab === page);
     byId(tab + "-workspace").hidden = tab !== page;
   }
   if (page === "page" && data) refreshHome();
+  if (page === "company") renderCompany();
+  if (page === "media") renderMedia();
+  if (page === "content") refreshContent();
+  if (page === "inquiries") loadInquiries();
+  if (page === "history") loadHistory();
 }
 byId("page-tab").addEventListener("click", () => workspace("page"));
 byId("catalog-tab").addEventListener("click", () => workspace("catalog"));
+for (const name of workspaces.slice(2)) byId(name + "-tab").addEventListener("click", () => workspace(name));
 
 async function action(name, done) {
+  if (busy) return;
   busy = true;
+  clearTimeout(saveTimer);
   controls();
   try {
-    const response = await request(name, {data, baseline: state.baseline, revision: state.revision});
+    const response = await request(name, {data, baseline: state.baseline, revision: state.revision, sections: selectedSections});
     await done(response);
   } catch (error) {
     if (error.conflict) saveError(error);
@@ -515,6 +558,7 @@ async function action(name, done) {
 byId("save").addEventListener("click", () => saveDraft().catch(saveError));
 
 byId("undo").addEventListener("click", () => {
+  if (!editable() || !history.length) return;
   data = history.pop();
   markChanged();
   renderProducts();
@@ -523,6 +567,7 @@ byId("undo").addEventListener("click", () => {
 });
 
 byId("reset").addEventListener("click", () => {
+  if (!editable() || savePromise) return;
   if (!confirm("確定捨棄全部首頁與產品的草稿修改？所有內容將回到來源版本。")) return;
   clearTimeout(saveTimer);
   const previous = structuredClone(data);
@@ -530,6 +575,7 @@ byId("reset").addEventListener("click", () => {
   action("discard", async response => {
     Object.assign(state, await response.json(), {draft: null});
     data = structuredClone(state.source);
+    mergeBase = structuredClone(data);
     history.length = 0;
     if (canUndo) history.push(previous);
     saveBlocked = false;
@@ -537,6 +583,7 @@ byId("reset").addEventListener("click", () => {
     dirty = false;
     refreshHome();
     renderProducts();
+    renderCurrentWorkspace();
     if (!byId("catalog-preview-panel").hidden) refreshCatalog();
     status("已回到來源版本。");
   });
@@ -556,11 +603,13 @@ byId("export").addEventListener("click", () => action(online ? "publish" : "expo
       throw new Error("發布已提交，請重新載入後台以取得最新內容。");
     }
     data = structuredClone(state.draft?.data || state.source);
+    mergeBase = structuredClone(data);
     dirty = false;
     history.length = 0;
     saveBlocked = false;
     reviewReady = false;
     renderProducts();
+    renderCurrentWorkspace();
     refreshHome();
     if (!byId("catalog-preview-panel").hidden) refreshCatalog();
     status("發布已送出，正在確認網站更新。");
@@ -583,6 +632,11 @@ window.addEventListener("beforeunload", event => {
     event.returnValue = "";
   }
 });
+
+function changedSections() {
+  if (!data || !state) return [];
+  return Object.keys(sectionLabels).filter(section => JSON.stringify(data[section]) !== JSON.stringify(state.source[section]));
+}
 
 function changes() {
   const items = [];
@@ -609,18 +663,29 @@ function changes() {
     const newOrder = products(lang).map(item => item.id).filter(code => originalCodes.has(code));
     return JSON.stringify(oldOrder) !== JSON.stringify(newOrder);
   })) items.push("調整產品系列的顯示順序");
+  for (const section of changedSections().filter(key => !["home", "waterproofing"].includes(key))) {
+    if (section === "company") {
+      for (const key of Object.keys(data.company)) {
+        if (data.company[key] !== state.source.company?.[key]) items.push("修改公司資訊 · " + fieldTitle(key));
+      }
+    } else if (section === "media") {
+      for (const lang of languages) {
+        if (!sameValue(data.media.home[lang], state.source.media?.home?.[lang])) items.push("修改" + languageNames[lang] + "首頁圖片或照片說明");
+      }
+    } else items.push("修改" + sectionLabels[section]);
+  }
   return items;
 }
 
 function contentIssues() {
   const issues = [];
   for (const lang of languages) {
-    for (const key of Object.keys(labels)) {
+    for (const key of selectedSections.includes("home") ? Object.keys(labels) : []) {
       if (!data.home[lang][key].trim()) {
         issues.push({message: languageNames[lang] + labels[key] + "尚未填寫", lang, key});
       }
     }
-    for (const code of codes()) {
+    for (const code of selectedSections.includes("waterproofing") ? codes() : []) {
       const item = entry(code, lang);
       if (item?.archived) continue;
       const name = entry(code, "zh")?.name || entry(code, "en")?.name || "未命名系列";
@@ -649,7 +714,39 @@ function fixIssue(issue) {
   }
 }
 
+let reviewRequest = 0;
+async function updateReviewCheck() {
+  const current = ++reviewRequest;
+  const issues = contentIssues();
+  const panel = byId("review-issues");
+  panel.replaceChildren();
+  reviewReady = false;
+  controls();
+  for (const issue of issues) {
+    const row = document.createElement("div");
+    row.className = "issue-row";
+    const text = document.createElement("p");
+    text.textContent = issue.message;
+    row.append(text, button("前往補齊", () => fixIssue(issue)));
+    panel.append(row);
+  }
+  if (!selectedSections.length) panel.textContent = "請至少選擇一個要發布的內容分類。";
+  else if (!issues.length) {
+    panel.textContent = "正在檢查選取的內容…";
+    try {
+      await request("check", {data, sections: selectedSections});
+      if (current !== reviewRequest) return;
+      panel.textContent = online ? "選取的內容已填齊，可以發布。其餘修改會保留在草稿中。" : "選取的內容已填齊，可以下載送審檔。";
+      reviewReady = true;
+    } catch (error) {
+      if (current === reviewRequest) panel.textContent = error.message;
+    }
+  }
+  controls();
+}
+
 byId("review").addEventListener("click", async () => {
+  if (busy) return;
   try {
     await saveDraft();
     busy = true;
@@ -661,27 +758,25 @@ byId("review").addEventListener("click", async () => {
       item.textContent = message;
       list.append(item);
     }
-    const issues = contentIssues();
-    const panel = byId("review-issues");
-    panel.replaceChildren();
-    reviewReady = false;
-    for (const issue of issues) {
-      const row = document.createElement("div");
-      row.className = "issue-row";
-      const text = document.createElement("p");
-      text.textContent = issue.message;
-      row.append(text, button("前往補齊", () => fixIssue(issue)));
-      panel.append(row);
+    selectedSections = changedSections();
+    const sections = byId("publish-sections");
+    sections.replaceChildren();
+    const legend = document.createElement("legend");
+    legend.textContent = "這次要發布哪些內容？未選取的修改會保留為草稿。";
+    sections.append(legend);
+    for (const section of changedSections()) {
+      const label = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = true;
+      checkbox.addEventListener("change", () => {
+        selectedSections = checkbox.checked ? [...selectedSections, section] : selectedSections.filter(value => value !== section);
+        updateReviewCheck();
+      });
+      label.append(checkbox, sectionLabels[section]);
+      sections.append(label);
     }
-    if (!issues.length) {
-      try {
-        await request("check", {data});
-        panel.textContent = online ? "必填內容已填齊，可以發布到網站。" : "必填內容已填齊，可以下載送審檔。";
-        reviewReady = true;
-      } catch (error) {
-        panel.textContent = error.message;
-      }
-    }
+    await updateReviewCheck();
     byId("review-dialog").showModal();
   } catch (error) {
     saveError(error);
@@ -692,8 +787,11 @@ byId("review").addEventListener("click", async () => {
 });
 byId("close-review").addEventListener("click", () => byId("review-dialog").close());
 
-byId("backup").addEventListener("click", () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({baseline: state.baseline, data}, null, 2)], {
+function downloadBackup() {
+  if (!data) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify({
+    baseline: state.baseline, baseData: state.draft?.baseData || state.source, data,
+  }, null, 2)], {
     type: "application/json",
   }));
   const link = document.createElement("a");
@@ -701,7 +799,9 @@ byId("backup").addEventListener("click", () => {
   link.download = "huiying-draft-backup.json";
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
+byId("backup").addEventListener("click", downloadBackup);
+byId("backup-manual").addEventListener("click", downloadBackup);
 byId("reload").addEventListener("click", () => location.reload());
 
 function trackDeployment(published, attempt = 0) {
@@ -731,6 +831,543 @@ function trackDeployment(published, attempt = 0) {
   });
 }
 
+function valueAt(object, path) {
+  return path.reduce((value, key) => typeof key === "object" ?
+    value?.find(item => item?.[key.key] === key.value) : value?.[key], object);
+}
+
+function setValueAt(object, path, value) {
+  const parent = valueAt(object, path.slice(0, -1));
+  const last = path.at(-1);
+  if (typeof last === "object") {
+    const index = parent.findIndex(item => item?.[last.key] === last.value);
+    if (value === undefined && index >= 0) parent.splice(index, 1);
+    else if (index >= 0) parent[index] = value;
+    else if (value !== undefined) parent.push(value);
+  } else if (value === undefined) delete parent[last];
+  else parent[last] = value;
+}
+
+function changeField(path, value) {
+  if (!editable()) return;
+  remember();
+  if (path[0] === "stone" && path[2] === "swatches" && path.at(-1) === "code") {
+    const originalCode = valueAt(data, path);
+    const other = data.stone?.[path[1] === "zh" ? "en" : "zh"]?.swatches.find(item => item.code === originalCode);
+    if (other) other.code = value;
+  }
+  setValueAt(data, path, value);
+  markChanged();
+}
+
+function fieldTitle(key) {
+  return fieldLabels[key] || ({gap: "施工間隔", step: "步驟名稱"})[key] || "內容";
+}
+
+function itemTitle(item, index) {
+  if (item && typeof item === "object") return item.name || item.title || item.h1 || item.h || item.q || item.step || "第 " + (index + 1) + " 項";
+  return "第 " + (index + 1) + " 項";
+}
+
+function blankTemplate(value, key) {
+  if (key === "id" || key === "slug") return "item-" + crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  if (key === "date") return new Date().toLocaleDateString("sv-SE");
+  if (["hero", "photo", "img"].includes(key)) return value;
+  if (Array.isArray(value)) return [];
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, blankTemplate(item, name)]));
+  if (typeof value === "boolean") return false;
+  if (typeof value === "number") return value;
+  return "";
+}
+
+function imageEditor(path, value, label) {
+  const container = document.createElement("div");
+  container.className = "image-editor";
+  const image = document.createElement("img");
+  image.alt = label + "預覽";
+  image.src = online && value.startsWith("/assets/img/uploads/") ?
+    apiRoot + "media?path=" + encodeURIComponent(value) : value;
+  const title = document.createElement("strong");
+  title.textContent = label;
+  const fileLabel = document.createElement("label");
+  fileLabel.className = "file-button";
+  fileLabel.append("選擇新圖片");
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = "image/jpeg,image/png,image/webp";
+  file.addEventListener("change", async () => {
+    const selected = file.files[0];
+    if (!selected || !editable()) return;
+    if (selected.size > 1024 * 1024) {
+      status("圖片請使用 1 MB 以內的 JPG、PNG 或 WebP。", true);
+      return;
+    }
+    busy = true;
+    controls();
+    status("正在上傳圖片…");
+    try {
+      const content = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.onerror = () => reject(new Error("無法讀取圖片，請重新選擇。"));
+        reader.readAsDataURL(selected);
+      });
+      const uploaded = await (await request("upload", {name: selected.name, type: selected.type, content})).json();
+      remember();
+      const storedPath = path[0] === "solutions" && path.at(-1) === "photo" ?
+        uploaded.path.replace(/^\/assets\/img\//, "") : uploaded.path;
+      setValueAt(data, path, storedPath);
+      image.src = uploaded.preview || uploaded.path;
+      markChanged();
+      status("新圖片已加入草稿，確認後可發布。");
+    } catch (error) { status(error.message, true); }
+    finally { busy = false; controls(); }
+  });
+  fileLabel.append(file);
+  container.append(title, image, fileLabel);
+  if (!online) {
+    fileLabel.hidden = true;
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = "圖片上傳可在線上後台使用。";
+    container.append(note);
+  }
+  return container;
+}
+
+function structuredField(path, value, label, depth = 0) {
+  const key = path.at(-1);
+  if (typeof value === "string") {
+    if (["hero", "photo", "img"].includes(key) && /^(\/|assets\/|photo\/)/.test(value)) {
+      const src = value.startsWith("/") ? value : "/" + (value.startsWith("assets/") ? value : "assets/img/" + value);
+      return imageEditor(path, src, label);
+    }
+    const wrapper = document.createElement("label");
+    wrapper.className = "field";
+    wrapper.append(label);
+    const field = input(value, label, text => changeField(path, text), value.length > 90 || ["desc", "lead", "intro", "p", "use", "a", "cta", "cta_p"].includes(key));
+    if (key === "date") field.type = "date";
+    if (key === "email") field.type = "email";
+    if (["tel1", "tel2", "fax"].includes(key)) field.type = "tel";
+    wrapper.append(field);
+    return wrapper;
+  }
+  if (typeof value === "boolean") {
+    const wrapper = document.createElement("label");
+    wrapper.className = "checkbox-label";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = value;
+    checkbox.addEventListener("change", () => changeField(path, checkbox.checked));
+    wrapper.append(checkbox, label);
+    return wrapper;
+  }
+  if (typeof value === "number") {
+    const wrapper = document.createElement("label");
+    wrapper.className = "field";
+    const field = input(String(value), label, text => {
+      const number = Number(text);
+      if (Number.isFinite(number)) changeField(path, number);
+    });
+    field.type = "number";
+    wrapper.append(label, field);
+    return wrapper;
+  }
+  const group = document.createElement("fieldset");
+  const legend = document.createElement("legend");
+  legend.textContent = label;
+  group.append(legend);
+  if (Array.isArray(value)) {
+    const fixedStructure = path[0] === "stone" && ["products", "steps"].includes(key);
+    const paired = (path[0] === "epoxy" && key === "series") || (path[0] === "stone" && key === "swatches");
+    value.forEach((item, index) => {
+      const row = document.createElement("details");
+      row.className = "content-item";
+      row.open = typeof item !== "object";
+      const summary = document.createElement("summary");
+      summary.textContent = itemTitle(item, index);
+      row.append(summary, structuredField([...path, index], item, "內容", depth + 1));
+      const fixedItem = fixedStructure || (path[0] === "epoxy" && ["primer", "body"].includes(item?.id));
+      if (!fixedItem) row.append(button("移除這一項", () => {
+        if (!editable() || !confirm("確定從草稿移除「" + itemTitle(item, index) + "」？可用復原上一步恢復。")) return;
+        remember();
+        if (paired) {
+          const other = valueAt(data, [path[0], path[1] === "zh" ? "en" : "zh", key]);
+          const identity = item.id ? "id" : "code";
+          const pairedIndex = other?.findIndex(record => record[identity] === item[identity]);
+          if (pairedIndex >= 0) other.splice(pairedIndex, 1);
+        }
+        value.splice(index, 1);
+        markChanged();
+        refreshContent();
+      }));
+      group.append(row);
+    });
+    if (!fixedStructure) group.append(button("新增一項", () => {
+      if (!editable()) return;
+      remember();
+      const template = value[0] ?? (key === "spec" ? {k: "", v: ""} : "");
+      const added = blankTemplate(template);
+      if (paired && key === "swatches") added.code = "COLOR-" + crypto.randomUUID().slice(0, 6).toUpperCase();
+      value.push(added);
+      if (paired) {
+        const other = valueAt(data, [path[0], path[1] === "zh" ? "en" : "zh", key]);
+        if (other) {
+          const translated = blankTemplate(other[0] || template);
+          if (added.id) translated.id = added.id;
+          if (added.code) translated.code = added.code;
+          other.push(translated);
+        }
+      }
+      markChanged();
+      refreshContent();
+    }));
+    else {
+      const note = document.createElement("p");
+      note.className = "hint";
+      note.textContent = "可修改說明。塗層與工序的增減需要一併調整技術圖，請由維護人員協助。";
+      group.append(note);
+    }
+  } else if (value && typeof value === "object") {
+    for (const [name, item] of Object.entries(value)) {
+      if (["id", "slug", "order", "photono"].includes(name) || item === null || (name === "hero" && path[0] === "epoxy")) continue;
+      group.append(structuredField([...path, name], item, fieldTitle(name), depth + 1));
+    }
+  }
+  return group;
+}
+
+function renderCompany() {
+  const fields = byId("company-fields");
+  fields.replaceChildren();
+  if (!data.company) { fields.textContent = "目前模式尚未提供公司資訊，請使用線上後台。"; return; }
+  const advanced = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "搜尋引擎使用的地址資訊";
+  advanced.append(summary);
+  for (const [key, value] of Object.entries(data.company)) {
+    const field = structuredField(["company", key], value, fieldTitle(key));
+    if (key.startsWith("ld_")) advanced.append(field);
+    else fields.append(field);
+  }
+  fields.append(advanced);
+}
+
+function renderMedia() {
+  const fields = byId("media-fields");
+  fields.replaceChildren();
+  const lang = byId("media-language").value;
+  const media = data.media?.home?.[lang];
+  if (!media) { fields.textContent = "目前模式尚未提供圖片管理，請使用線上後台。"; return; }
+  fields.append(imageEditor(["media", "home", lang, "hero"], media.hero, "首頁主圖"));
+  fields.append(structuredField(["media", "home", lang, "alt"], media.alt || "", "照片說明"));
+}
+
+function refreshContent(resetSelection = false) {
+  const section = byId("content-section").value;
+  const lang = byId("content-language").value;
+  const collection = data?.[section]?.[lang];
+  const fields = byId("content-fields");
+  fields.replaceChildren();
+  const select = byId("content-entry");
+  const previous = resetSelection ? "0" : select.value || "0";
+  select.replaceChildren();
+  byId("content-entry-label").hidden = !Array.isArray(collection);
+  byId("add-content").hidden = section !== "articles" || !Array.isArray(collection);
+  if (!collection) { fields.textContent = "這個分類目前沒有可編輯內容。"; return; }
+  let path = [section, lang], value = collection;
+  if (Array.isArray(collection)) {
+    collection.forEach((item, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = itemTitle(item, index);
+      select.append(option);
+    });
+    const index = Math.min(Number(previous), collection.length - 1);
+    select.value = String(Math.max(0, index));
+    if (!collection.length) { fields.textContent = "目前沒有文章，可按「新增文章」建立。"; return; }
+    path.push(index);
+    value = collection[index];
+    if (section === "articles") fields.append(structuredField([...path, "draft"], Boolean(value.draft), "保留為草稿，暫不公開"));
+  }
+  fields.append(structuredField(path, value, sectionLabels[section]));
+}
+
+function renderCurrentWorkspace() {
+  if (currentWorkspace === "company") renderCompany();
+  if (currentWorkspace === "media") renderMedia();
+  if (currentWorkspace === "content") refreshContent();
+}
+
+byId("media-language").addEventListener("change", () => data && renderMedia());
+for (const id of ["content-section", "content-language"]) byId(id).addEventListener("change", () => data && refreshContent(true));
+byId("content-entry").addEventListener("change", () => data && refreshContent());
+byId("add-content").addEventListener("click", () => {
+  if (!editable()) return;
+  const lang = byId("content-language").value;
+  const articles = data.articles?.[lang];
+  if (!articles) return;
+  remember();
+  const slug = "article-" + crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  for (const language of languages) {
+    const collection = data.articles[language];
+    if (!collection) continue;
+    const template = collection[0] || {slug: "", title: "", date: "", desc: "", kw: "", hero: "/assets/img/photo/hero-4.jpg", lead: "", sections: []};
+    collection.push({...blankTemplate(template), slug, draft: true});
+  }
+  byId("content-entry").value = String(articles.length - 1);
+  markChanged();
+  refreshContent();
+});
+
+async function loadHistory() {
+  const panel = byId("history-list");
+  if (!online) { panel.textContent = "發布紀錄與版本還原可在線上後台使用。"; return; }
+  panel.textContent = "正在載入發布紀錄…";
+  try {
+    const result = await (await request("history")).json();
+    panel.replaceChildren();
+    for (const version of result.versions || []) {
+      const row = document.createElement("article");
+      row.className = "record-card";
+      const title = document.createElement("strong");
+      title.textContent = version.message;
+      const date = document.createElement("p");
+      date.textContent = new Date(version.date).toLocaleString("zh-TW");
+      row.append(title, date, button("載入這個版本", () => restoreVersion(version)));
+      panel.append(row);
+    }
+    if (!panel.children.length) panel.textContent = "目前還沒有發布紀錄。";
+  } catch (error) { panel.textContent = error.message; }
+}
+
+async function restoreVersion(version) {
+  if (busy || !confirm("將「" + version.message + "」載入成草稿？確認內容並發布後，網站才會更新。")) return;
+  try {
+    await saveDraft();
+    busy = true;
+    controls();
+    const restored = await (await request("restore", {commit: version.sha, baseline: state.baseline, revision: state.revision})).json();
+    applyState(restored);
+    status("舊版本已載入草稿。請先預覽，再選擇要發布的內容。");
+  } catch (error) { saveError(error); }
+  finally { busy = false; controls(); }
+}
+
+async function loadInquiries() {
+  const panel = byId("inquiry-list");
+  if (!online) { panel.textContent = "請在線上後台查看客戶詢價。"; return; }
+  panel.textContent = "正在載入詢價…";
+  try {
+    const result = await (await request("inquiries")).json();
+    panel.replaceChildren();
+    for (const inquiry of result.inquiries || []) {
+      const card = document.createElement("article");
+      card.className = "record-card";
+      const title = document.createElement("h3");
+      title.textContent = (inquiry.company || "客戶詢價") + " · " + (inquiry.person || "");
+      const date = document.createElement("p");
+      date.className = "muted";
+      date.textContent = new Date(inquiry.createdAt).toLocaleString("zh-TW") + " · " + (inquiry.id || inquiry.receipt || "");
+      const topic = document.createElement("strong");
+      topic.textContent = inquiry.topic;
+      const detail = document.createElement("p");
+      detail.className = "preserve-lines";
+      detail.textContent = inquiry.detail;
+      const contact = document.createElement("div");
+      contact.className = "actions";
+      for (const [value, href] of [[inquiry.phone, "tel:" + (inquiry.phone || "").replace(/[^+0-9]/g, "")], [inquiry.email, "mailto:" + inquiry.email]]) {
+        if (!value) continue;
+        const link = document.createElement("a");
+        link.textContent = value;
+        link.href = href;
+        contact.append(link);
+      }
+      card.append(title, date, topic, detail, contact);
+      panel.append(card);
+    }
+    if (!panel.children.length) panel.textContent = "目前沒有客戶詢價。";
+  } catch (error) { panel.textContent = error.message; }
+}
+byId("refresh-history").addEventListener("click", loadHistory);
+byId("refresh-inquiries").addEventListener("click", loadInquiries);
+
+function applyState(next) {
+  state = next;
+  data = structuredClone(state.draft?.data || state.source);
+  mergeBase = structuredClone(data);
+  history.length = 0;
+  dirty = false;
+  saveBlocked = false;
+  reviewReady = false;
+  byId("recovery").hidden = !stale();
+  refreshHome();
+  renderProducts();
+  renderCurrentWorkspace();
+}
+
+function sameValue(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function plainObject(value) { return value && !Array.isArray(value) && typeof value === "object"; }
+
+function mergeValues(base, mine, latest, path, conflicts, forceChoice = false) {
+  if (sameValue(mine, latest)) return structuredClone(mine);
+  if (!forceChoice && sameValue(mine, base)) return structuredClone(latest);
+  if (!forceChoice && sameValue(latest, base)) return structuredClone(mine);
+  if (Array.isArray(mine) && Array.isArray(latest) && Array.isArray(base)) {
+    const key = ["id", "slug", "code"].find(name =>
+      [base, mine, latest].every(list => list.every(item => typeof item?.[name] === "string" && item[name]) &&
+        new Set(list.map(item => item[name])).size === list.length));
+    if (key) {
+      const oldMap = new Map(base.map(item => [item[key], item]));
+      const mineMap = new Map(mine.map(item => [item[key], item]));
+      const latestMap = new Map(latest.map(item => [item[key], item]));
+      const latestOrder = latest.map(item => item[key]);
+      const mineOrder = mine.map(item => item[key]);
+      const oldCommon = base.map(item => item[key]).filter(id => mineMap.has(id) && latestMap.has(id));
+      const mineCommon = mineOrder.filter(id => oldCommon.includes(id));
+      const latestCommon = latestOrder.filter(id => oldCommon.includes(id));
+      const mineMoved = !sameValue(mineCommon, oldCommon);
+      const latestMoved = !sameValue(latestCommon, oldCommon);
+      const order = mineMoved && !latestMoved ? mineOrder : latestOrder;
+      const allIds = [...new Set([...order, ...latestOrder, ...mineOrder])];
+      const result = [];
+      for (const id of allIds) {
+        const selector = {key, value: id, label: itemTitle(mineMap.get(id) || latestMap.get(id) || oldMap.get(id), result.length)};
+        const merged = mergeValues(oldMap.get(id), mineMap.get(id), latestMap.get(id), [...path, selector], conflicts, forceChoice);
+        if (merged !== undefined) result.push(merged);
+      }
+      if (mineMoved && latestMoved && !sameValue(mineCommon, latestCommon)) {
+        conflicts.push({path, mine: mineOrder, latest: latestOrder, orderBy: key,
+          mineNames: mine.map(itemTitle).join("、"), latestNames: latest.map(itemTitle).join("、")});
+      }
+      return result;
+    }
+  }
+  if (plainObject(mine) && plainObject(latest)) {
+    const result = {};
+    for (const key of new Set([...Object.keys(mine), ...Object.keys(latest)])) {
+      const value = mergeValues(base?.[key], mine[key], latest[key], [...path, key], conflicts, forceChoice);
+      if (value !== undefined) result[key] = value;
+    }
+    return result;
+  }
+  conflicts.push({path, mine, latest});
+  return structuredClone(latest);
+}
+
+function mergeLabel(path) {
+  return path.map((key, index) => (typeof key === "object" ? key.label : null) || sectionLabels[key] || languageNames[key] || fieldLabels[key] ||
+    (typeof key === "number" ? "第 " + (key + 1) + " 項" : index ? "內容" : key)).join(" · ");
+}
+
+function shortValue(value) {
+  if (value === undefined) return "已移除";
+  if (typeof value === "string") return value || "空白";
+  if (Array.isArray(value)) return value.map((item, index) => typeof item === "string" ? item : itemTitle(item, index)).join("、").slice(0, 300) || "空清單";
+  return JSON.stringify(value).slice(0, 300);
+}
+
+async function beginMerge(imported) {
+  if (busy) return;
+  clearTimeout(saveTimer);
+  busy = true;
+  controls();
+  try {
+    const mine = structuredClone(imported?.data || data);
+    const latest = await (await request("state")).json();
+    const sourceChanged = latest.baseline !== state.baseline || stale();
+    const base = imported?.baseData || (sourceChanged ? state.draft?.baseData || state.source : mergeBase) || state.source;
+    const force = (imported && !imported.baseData) || (stale() && !state.draft?.baseData);
+    const conflicts = [];
+    if (latest.draft && latest.draft.baseline !== latest.baseline && latest.revision !== state.revision && !imported) {
+      throw new Error("另一份草稿也需要合併。請先下載目前草稿備份，再重新載入處理最新草稿；完成後可匯入這份備份。");
+    }
+    const latestData = latest.draft?.baseline === latest.baseline ? latest.draft.data : latest.source;
+    const merged = mergeValues(base, mine, latestData, [], conflicts, force);
+    mergeSession = {latest, merged, conflicts};
+    const fields = byId("merge-fields");
+    fields.replaceChildren();
+    byId("merge-error").textContent = "";
+    if (!conflicts.length) fields.textContent = "修改可以自動合併。按下方按鈕儲存，即可繼續編輯。";
+    conflicts.forEach((conflict, index) => {
+      const row = document.createElement("fieldset");
+      const legend = document.createElement("legend");
+      legend.textContent = mergeLabel(conflict.path);
+      row.append(legend);
+      for (const [name, value] of [["我的修改", conflict.mine], ["最新版本", conflict.latest]]) {
+        const text = document.createElement("p");
+        const names = name === "我的修改" ? conflict.mineNames : conflict.latestNames;
+        text.textContent = name + "　" + (conflict.orderBy ? names : shortValue(value));
+        row.append(text);
+      }
+      const label = document.createElement("label");
+      label.textContent = "這裡要保留哪一份？";
+      const select = document.createElement("select");
+      select.id = "merge-choice-" + index;
+      for (const [value, text] of [["", "請選擇"], ["mine", "保留我的修改"], ["latest", "採用最新版本"]]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = text;
+        select.append(option);
+      }
+      label.append(select);
+      row.append(label);
+      fields.append(row);
+    });
+    byId("merge-dialog").showModal();
+  } catch (error) { saveError(error); }
+  finally { busy = false; controls(); }
+}
+
+async function saveMerge() {
+  if (busy || !mergeSession) return;
+  const {latest, conflicts} = mergeSession;
+  const merged = structuredClone(mergeSession.merged);
+  for (let index = 0; index < conflicts.length; index++) {
+    const select = byId("merge-choice-" + index);
+    if (!select.value) {
+      byId("merge-error").textContent = "請先選擇每一處衝突要保留的內容。";
+      select.focus();
+      return;
+    }
+    const conflict = conflicts[index];
+    if (conflict.orderBy) {
+      const ranks = new Map(conflict[select.value].map((id, index) => [id, index]));
+      const list = valueAt(merged, conflict.path);
+      list.sort((a, b) => (ranks.get(a[conflict.orderBy]) ?? ranks.size) - (ranks.get(b[conflict.orderBy]) ?? ranks.size));
+    } else setValueAt(merged, conflict.path, structuredClone(conflict[select.value]));
+  }
+  busy = true;
+  controls();
+  try {
+    const saved = await (await request("reconcile", {data: merged, baseline: latest.baseline, revision: latest.revision})).json();
+    applyState(saved.source ? saved : {...latest, revision: saved.revision, draft: {
+      data: merged, baseline: latest.baseline, baseData: latest.source, saved_at: saved.saved_at,
+    }});
+    byId("merge-dialog").close();
+    status("合併結果已儲存，可以繼續編輯。");
+  } catch (error) { byId("merge-error").textContent = error.message; saveError(error); }
+  finally { busy = false; controls(); }
+}
+
+byId("resolve").addEventListener("click", () => beginMerge());
+byId("close-merge").addEventListener("click", () => { if (!busy) byId("merge-dialog").close(); });
+byId("merge-dialog").addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+byId("save-merge").addEventListener("click", saveMerge);
+async function importBackup(event) {
+  const file = event.target.files[0];
+  if (!file || busy) return;
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error("備份檔太大，請確認選擇正確檔案。");
+    const backup = JSON.parse(await file.text());
+    if (!backup.data?.home || !backup.data?.waterproofing) throw new Error("這個檔案不是工作台的草稿備份。");
+    await beginMerge(backup);
+  } catch (error) { status(error.message || "無法讀取備份，請重新選擇。", true); }
+  finally { event.target.value = ""; }
+}
+byId("import-backup").addEventListener("change", importBackup);
+byId("import-manual").addEventListener("change", importBackup);
+
 async function start() {
   try {
     if (online) {
@@ -745,6 +1382,7 @@ async function start() {
     }
     state = await (await request("state")).json();
     data = structuredClone(state.draft?.data || state.source);
+    mergeBase = structuredClone(data);
     controls();
     refreshHome();
     renderProducts();

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """長仿宋版型：圖紙標題欄、頁首、頁尾"""
+from html import escape
 
 SITE = "https://huiyingmaterials.com"
 
@@ -171,6 +172,16 @@ def ask_band(lang, depth=0):
 </section>'''
 
 
+def phone_links(lang):
+    from content import COMPANY
+    first = "%%TEL1%%" if lang == "zh" else "%%TEL1_INTL%%"
+    second = "%%TEL2%%" if lang == "zh" else "%%TEL2_INTL%%"
+    links = f'<a href="tel:%%TEL1_INTL%%">{first}</a>'
+    if COMPANY["tel2"].strip():
+        links += f'　<a href="tel:%%TEL2_INTL%%">{second}</a>'
+    return links
+
+
 def foot(lang, depth=0):
     t = T[lang]
     up = "../" * depth
@@ -188,7 +199,7 @@ def foot(lang, depth=0):
       <div><h4>{t["f_info"]}</h4><ul>{info}</ul></div>
       <div><h4>{t["f_contact"]}</h4>
         <ul>
-          <li class="num" style="font-size:16px">{t["tel"]}</li>
+          <li class="num" style="font-size:16px">{phone_links(lang)}</li>
           <li>{t["fax"]}</li>
           <li><a href="mailto:%%EMAIL%%">%%EMAIL%%</a></li>
           <li>{t["addr"]}</li>
@@ -204,10 +215,13 @@ def foot(lang, depth=0):
 </html>'''
 
 
-def hero(lang, *, photo, h1, lead, tag=None, figure=None, acts=None, sub=False, editable=False):
+def hero(lang, *, photo, h1, lead, tag=None, figure=None, acts=None, sub=False, editable=False, photo_alt=""):
     """深色滿版大圖版頭。sub=True 用於次要頁面：固定框高，讓底圖在
        各產品線／部位頁一律等大，不受標題行數或剖面圖層數影響。"""
     right = f'<div>{figure}</div>' if figure else ""
+    if figure and sub:
+        caption = "剖面圖與技術說明" if lang == "zh" else "Build-up diagram and details"
+        right = f'<details class="hero-detail" open><summary>{caption}</summary>{figure}</details>'
     a = ""
     if acts:
         a = '<div class="acts">' + "".join(
@@ -223,7 +237,7 @@ def hero(lang, *, photo, h1, lead, tag=None, figure=None, acts=None, sub=False, 
     cls = "hero sub" if sub else "hero"
     return f'''
 <div class="{cls}">
-  <img src="{photo}" alt="" fetchpriority="high" decoding="async">
+  <img src="{photo}" alt="{escape(photo_alt, quote=True)}" fetchpriority="high" decoding="async">
   <div class="page {wrap}">
     {inner}
   </div>

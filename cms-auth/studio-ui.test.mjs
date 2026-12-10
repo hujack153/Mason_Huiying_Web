@@ -1,98 +1,139 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import vm from "node:vm";
-import {readFile} from "node:fs/promises";
-import {webcrypto} from "node:crypto";
-import {fingerprint} from "./studio.js";
-
-class Element {
-  constructor(tag = "div") {
-    this.tag = tag; this.children = []; this.listeners = {}; this.dataset = {};
-    this.value = ""; this.hidden = false; this.classList = {toggle() {}};
-    this.contentDocument = {querySelectorAll: () => [], querySelector: () => null};
-  }
-  addEventListener(type, listener) { this.listeners[type] = listener; }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
-  setAttribute() {}
-  showModal() { this.open = true; }
-  close() { this.open = false; }
-  insertRow() { const row = new Element("tr"); this.append(row); return row; }
-  insertCell() { const cell = new Element("td"); this.append(cell); return cell; }
-  querySelectorAll(tag) {
-    return this.children.flatMap(child => child instanceof Element ?
-      [...(child.tag === tag ? [child] : []), ...child.querySelectorAll(tag)] : []);
-  }
-  querySelector(tag) { return this.querySelectorAll(tag)[0] || null; }
-  focus() {}
-}
+import {setupUI, deferred} from "./studio-ui-fixture.mjs";
+import {fingerprint} from "./repository.js";
 
 test("online workbench saves, reviews, publishes and verifies the deployed version", async () => {
-  const html = await readFile(new URL("../_build/studio/index.html", import.meta.url), "utf8");
-  const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(match => match[1]));
-  const elements = new Map([...ids].map(id => [id, new Element()]));
-  for (const id of ["page-language", "product-language", "catalog-language"]) elements.get(id).value = "zh";
-  elements.get("home-field").value = "h1";
-  elements.get("product-filter").value = "all";
-  elements.get("catalog-preview-panel").hidden = true;
-  const original = {home: {}, waterproofing: {}};
-  for (const kind of Object.keys(original)) {
-    for (const lang of ["zh", "en"]) original[kind][lang] = JSON.parse(
-      await readFile(new URL(`../content/${lang}/${kind}.json`, import.meta.url)));
-  }
-  const current = {source: original, baseline: await fingerprint(original), revision: null, draft: null, references: {}};
-  const stored = new Map();
-  const calls = [];
-  const document = {
-    getElementById(id) { assert(ids.has(id), "Missing element " + id); return elements.get(id); },
-    createElement: tag => new Element(tag),
-  };
-  const context = vm.createContext({
-    document, window: {addEventListener() {}}, console, structuredClone, crypto: webcrypto,
-    location: {pathname: "/admin/"},
-    localStorage: {
-      setItem: (key, value) => stored.set(key, value), getItem: key => stored.get(key),
-      removeItem: key => stored.delete(key),
-    },
-    setTimeout: () => 1, clearTimeout() {}, confirm: () => true, Date,
-    fetch: async (url, options) => {
-      calls.push(url);
-      assert(url.startsWith("/admin/api/"));
-      const body = options?.body ? JSON.parse(options.body) : null;
-      let value = {};
-      if (url.endsWith("/state")) value = structuredClone(current);
-      else if (url.endsWith("/save")) {
-        assert.equal(body.revision, current.revision);
-        current.revision = "revision-" + calls.length;
-        current.draft = {data: body.data, baseline: body.baseline};
-        value = {revision: current.revision, saved_at: new Date().toISOString()};
-      } else if (url.endsWith("/publish")) {
-        assert.deepEqual(body.data, current.draft.data);
-        current.source = body.data;
-        current.baseline = await fingerprint(body.data);
-        current.draft = null;
-        value = {baseline: current.baseline, commit: "published"};
-      } else if (url.endsWith("/deployment")) value = {baseline: current.baseline};
-      return {ok: true, json: async () => value, text: async () => "<html></html>"};
-    },
-  });
-  const script = (await readFile(new URL("../_build/studio/studio.js", import.meta.url), "utf8")).replace(/start\(\);\s*$/, "");
-  vm.runInContext(script, context);
-  await vm.runInContext("start()", context);
-  assert.equal(elements.get("advanced-link").hidden, false);
+  const app = await setupUI();
+  const {elements, run} = app;
   assert.equal(elements.get("export").textContent, "確認發布到網站");
-  vm.runInContext('remember(); data.home.zh.h1 = "新的首頁標題"; markChanged();', context);
-  await vm.runInContext("saveDraft()", context);
-  assert.equal(vm.runInContext("dirty", context), false);
+  run('remember(); data.home.zh.h1 = "新的首頁標題"; markChanged();');
+  await run("saveDraft()");
+  assert.equal(run("dirty"), false);
   await elements.get("review").listeners.click();
   assert.equal(elements.get("review-dialog").open, true);
   assert.equal(elements.get("export").disabled, false);
   await elements.get("export").listeners.click();
   await new Promise(setImmediate);
-  assert.equal(current.source.home.zh.h1, "新的首頁標題");
-  assert.equal(vm.runInContext("saveBlocked", context), false);
+  assert.equal(app.current.source.home.zh.h1, "新的首頁標題");
+  assert.equal(run("saveBlocked"), false);
   assert.equal(elements.get("review-dialog").open, false);
   assert(elements.get("deployment-status").children.includes("網站已更新。"));
-  assert.equal(stored.size, 0);
-  assert(!calls.some(url => url.endsWith("/export")));
+  assert.equal(app.stored.size, 0);
+  assert(!app.calls.some(call => call.url.endsWith("/export")));
+});
+
+test("reset protects the editing surface and ignores input until its response arrives", async () => {
+  const app = await setupUI();
+  const {elements, run} = app;
+  run('data.home.zh.h1 = "待捨棄草稿"; markChanged();');
+  await run("saveDraft()");
+  const pending = deferred();
+  app.gates.discard = pending;
+  elements.get("reset").listeners.click();
+  assert.equal(elements.get("editing-surface").inert, true);
+  const input = elements.get("home-text");
+  input.value = "等待期間的新文字";
+  input.listeners.input({target: input});
+  assert.equal(run("data.home.zh.h1"), "待捨棄草稿", "Busy inputs must not create hidden unsaved edits");
+  pending.resolve();
+  await new Promise(setImmediate);
+  assert.equal(elements.get("editing-surface").inert, false);
+  assert.equal(run("data.home.zh.h1"), app.original.home.zh.h1);
+  assert.equal(run("dirty"), false);
+});
+
+test("publication refresh protects inputs after the confirmation dialog has closed", async () => {
+  const app = await setupUI();
+  const {elements, run} = app;
+  run('data.home.zh.h1 = "這次要發布"; markChanged();');
+  await run("saveDraft()");
+  await elements.get("review").listeners.click();
+  const pending = deferred();
+  app.gates.state = pending;
+  const publication = elements.get("export").listeners.click();
+  for (let attempt = 0; app.gates.state && attempt < 100; attempt++) await new Promise(setImmediate);
+  assert.equal(app.gates.state, null, "Publication should have reached its state refresh");
+  assert.equal(elements.get("review-dialog").open, false);
+  assert.equal(elements.get("editing-surface").inert, true);
+  const input = elements.get("home-text");
+  input.value = "發布後載入期間的新文字";
+  input.listeners.input({target: input});
+  assert.equal(run("data.home.zh.h1"), "這次要發布");
+  pending.resolve();
+  await publication;
+  assert.equal(elements.get("editing-surface").inert, false);
+  assert.equal(run("data.home.zh.h1"), "這次要發布");
+});
+
+test("blocked drafts never promise autosaving and offer a conflict resolution path", async () => {
+  const {elements, run} = await setupUI();
+  run('saveBlocked = true; data.home.zh.h1 = "暫存修改"; markChanged();');
+  assert.equal(elements.get("save").disabled, true);
+  assert(!elements.get("status").textContent.includes("將自動儲存"));
+  assert(elements.get("status").textContent.includes("合併"));
+  assert.equal(Boolean(elements.get("resolve").disabled), false);
+});
+
+test("stale-draft reconciliation preserves a newer main edit in another field", async () => {
+  const app = await setupUI();
+  app.run('data.home.zh.h1 = "我的草稿修改"; markChanged();');
+  await app.run("saveDraft()");
+  app.current.source.home.en.h1 = "A newer main edit";
+  app.current.baseline = await fingerprint(app.current.source);
+  await app.run("beginMerge()");
+  assert.equal(app.run("mergeSession.conflicts.length"), 0);
+  assert.equal(app.run("mergeSession.merged.home.zh.h1"), "我的草稿修改");
+  assert.equal(app.run("mergeSession.merged.home.en.h1"), "A newer main edit");
+  await app.run("saveMerge()");
+  assert.equal(app.current.draft.data.home.en.h1, "A newer main edit");
+  assert.equal(app.current.draft.data.home.zh.h1, "我的草稿修改");
+  assert.equal(app.run("saveBlocked"), false);
+});
+
+test("same-field conflicts require an explicit choice before a merged draft is saved", async () => {
+  const app = await setupUI();
+  app.run('data.home.zh.h1 = "我的未儲存修改"; markChanged();');
+  app.current.draft = {data: structuredClone(app.current.source), baseline: app.current.baseline};
+  app.current.draft.data.home.zh.h1 = "另一位編輯者的修改";
+  app.current.revision = "another-window";
+  await app.run("beginMerge()");
+  assert.equal(app.run("mergeSession.conflicts.length"), 1);
+  const before = app.calls.filter(call => call.url.endsWith("/reconcile")).length;
+  await app.run("saveMerge()");
+  assert.equal(app.calls.filter(call => call.url.endsWith("/reconcile")).length, before);
+  assert(app.elements.get("merge-error").textContent.includes("請先選擇"));
+  app.run('byId("merge-choice-0").value = "mine"');
+  await app.run("saveMerge()");
+  assert.equal(app.current.draft.data.home.zh.h1, "我的未儲存修改");
+  assert.equal(app.elements.get("merge-dialog").open, false);
+});
+
+test("different fields of the same product merge without discarding either editor's work", async () => {
+  const app = await setupUI();
+  app.run('data.waterproofing.zh.series[0].name = "我修改的產品名稱"; markChanged();');
+  app.current.draft = {data: structuredClone(app.current.source), baseline: app.current.baseline};
+  app.current.draft.data.waterproofing.zh.series[0].desc = "另一個視窗補上的產品說明";
+  app.current.revision = "another-product-editor";
+  await app.run("beginMerge()");
+  assert.equal(app.run("mergeSession.conflicts.length"), 0);
+  await app.run("saveMerge()");
+  const product = app.current.draft.data.waterproofing.zh.series[0];
+  assert.equal(product.name, "我修改的產品名稱");
+  assert.equal(product.desc, "另一個視窗補上的產品說明");
+});
+
+test("importing a backup merges its edits onto the latest source and can be saved", async () => {
+  const app = await setupUI();
+  const backup = {data: structuredClone(app.original), baseData: structuredClone(app.original)};
+  backup.data.home.zh.h1 = "從備份取回的文字";
+  app.current.source.home.en.h1 = "Newer live text";
+  app.current.baseline = await fingerprint(app.current.source);
+  const file = {size: 20000, text: async () => JSON.stringify(backup)};
+  await app.run("importBackup").call(null, {target: {files: [file], value: "chosen"}});
+  assert.equal(app.elements.get("merge-dialog").open, true);
+  assert.equal(app.run("mergeSession.conflicts.length"), 0);
+  await app.run("saveMerge()");
+  assert.equal(app.current.draft.data.home.zh.h1, "從備份取回的文字");
+  assert.equal(app.current.draft.data.home.en.h1, "Newer live text");
 });

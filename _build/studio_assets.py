@@ -25,7 +25,8 @@ def build_studio(output):
     }
     for lang in ("zh", "en"):
         pages = {
-            "home": render_home(lang, copy={"h1": "__STUDIO_TITLE__", "lead": "__STUDIO_LEAD__"}),
+            "home": render_home(lang, copy={"h1": "__STUDIO_TITLE__", "lead": "__STUDIO_LEAD__"},
+                                media={"hero": "/__STUDIO_HERO__", "alt": "__STUDIO_ALT__"}),
             "waterproofing": render_waterproofing(lang, series=[]),
         }
         for name, html in pages.items():
